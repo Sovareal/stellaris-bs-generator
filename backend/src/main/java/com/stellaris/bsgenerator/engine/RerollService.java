@@ -117,10 +117,12 @@ public class RerollService {
     }
 
     private GeneratedEmpire rerollAuthority(GeneratedEmpire empire) {
+        // The origin stays, so replacement civics must be valid with it (Planetscapers forbids Void Dwellers)
         var state = EmpireState.empty()
                 .withEthics(toEthicIds(empire.ethics()))
                 .withSpeciesArchetype(empire.speciesArchetype().id())
                 .withSpeciesClass(empire.speciesClass())
+                .withOrigin(empire.origin().id())
                 .withNomadic(empire.nomadic());
         var compatible = filterService.getCompatibleAuthorities(state).stream()
                 .filter(a -> !a.id().equals(empire.authority().id()))
@@ -432,10 +434,16 @@ public class RerollService {
     private List<Civic> revalidateCivics(List<Civic> current, EmpireState state) {
         var result = new ArrayList<Civic>();
         var runningState = state;
-        for (var civic : current) {
+        for (int i = 0; i < current.size(); i++) {
+            var civic = current.get(i);
             Civic kept = civic;
             if (!evaluator.evaluateBoth(civic.potential(), civic.possible(), runningState.withCivicsDecided())) {
-                var pickable = filterService.getCompatibleCivics(runningState);
+                // a replacement must not duplicate a civic that is still waiting to be validated
+                var waiting = new HashSet<String>();
+                for (int j = i + 1; j < current.size(); j++) waiting.add(current.get(j).id());
+                var pickable = filterService.getCompatibleCivics(runningState).stream()
+                        .filter(c -> !waiting.contains(c.id()))
+                        .toList();
                 if (pickable.isEmpty()) {
                     throw new GenerationException("No replacement civic available for: " + civic.id());
                 }
