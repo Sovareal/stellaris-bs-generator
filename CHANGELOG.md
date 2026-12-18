@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-18
+
+### Fixed
+
+- Stellaris 4.6 "Corona Borealis" compatibility: the game's new `value:name|KEY|@variable|` script value syntax in the civics files stopped the app from starting ("Could not parse 2 game file(s)")
+- `civic_corporate_dominion` was offered again because 4.6 changed how it declares that it needs the Megacorp DLC to be absent
+
+### Changed
+
+- The script tokenizer now accepts any character that is not structural instead of a fixed list, so a new punctuation character in a future game update no longer blocks loading
+- Toxic Knights shows its nomadic title when nomadic (new in 4.6)
+
+
 ## [1.1.2] - 2026-10-09
 
 ### Fixed
