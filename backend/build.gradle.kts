@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.stellaris"
-version = "1.1.3"
+version = "1.1.4"
 
 java {
     toolchain {
