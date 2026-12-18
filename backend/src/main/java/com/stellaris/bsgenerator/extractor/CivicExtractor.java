@@ -32,7 +32,8 @@ public class CivicExtractor {
             var playableNode = node.child("playable").orElse(null);
             if (playableNode != null) {
                 var notNode = playableNode.child("NOT").orElse(null);
-                if (notNode != null && notNode.child("host_has_dlc").isPresent()) {
+                // 4.5: NOT = { host_has_dlc = "Megacorp" }; 4.6: NOT = { has_megacorp_dlc = yes }
+                if (notNode != null && notNode.children().stream().anyMatch(c -> isDlcCheck(c.key()))) {
                     log.debug("Skipping no-DLC-required civic: {}", id);
                     continue;
                 }
@@ -107,5 +108,10 @@ public class CivicExtractor {
 
         log.info("Extracted {} civics", civics.size());
         return civics;
+    }
+
+    private static boolean isDlcCheck(String key) {
+        return key != null
+                && (key.equals("host_has_dlc") || (key.startsWith("has_") && key.endsWith("_dlc")));
     }
 }
