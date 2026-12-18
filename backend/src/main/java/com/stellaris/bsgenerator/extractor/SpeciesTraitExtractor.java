@@ -1,5 +1,8 @@
 package com.stellaris.bsgenerator.extractor;
 
+import com.stellaris.bsgenerator.dlc.DlcCatalog;
+import com.stellaris.bsgenerator.dlc.DlcExpr;
+import com.stellaris.bsgenerator.dlc.DlcRequirementParser;
 import com.stellaris.bsgenerator.model.SpeciesTrait;
 import com.stellaris.bsgenerator.parser.ast.ClausewitzNode;
 import lombok.extern.slf4j.Slf4j;
@@ -16,6 +19,10 @@ import java.util.Objects;
 public class SpeciesTraitExtractor {
 
     public List<SpeciesTrait> extract(ClausewitzNode root) {
+        return extract(root, DlcCatalog.fallback());
+    }
+
+    public List<SpeciesTrait> extract(ClausewitzNode root, DlcCatalog catalog) {
         List<SpeciesTrait> traits = new ArrayList<>();
 
         for (var node : root.children()) {
@@ -65,10 +72,13 @@ public class SpeciesTraitExtractor {
 
             boolean randomized = node.childBool("randomized", true);
 
-            // DLC requirement is rare for traits, but check playable block
-            String dlcRequirement = node.child("playable")
-                    .flatMap(p -> p.childValue("host_has_dlc"))
-                    .orElse(null);
+            // DLC gate: inside playable = { ... } or as a top-level host_has_dlc / has_x_dlc on the trait
+            var dlcParts = new ArrayList<DlcExpr>();
+            dlcParts.add(DlcRequirementParser.parse(node.child("playable").orElse(null), catalog));
+            for (var child : node.children()) {
+                dlcParts.add(DlcRequirementParser.parseLeaf(child, catalog));
+            }
+            DlcExpr dlcRequirement = DlcExpr.allOf(dlcParts.stream().filter(java.util.Objects::nonNull).toList());
 
             List<String> tags = node.child("tags")
                     .map(ClausewitzNode::bareValues)

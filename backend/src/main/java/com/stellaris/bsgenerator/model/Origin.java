@@ -1,5 +1,6 @@
 package com.stellaris.bsgenerator.model;
 
+import com.stellaris.bsgenerator.dlc.DlcExpr;
 import com.stellaris.bsgenerator.model.requirement.RequirementBlock;
 import org.springframework.lang.Nullable;
 
@@ -9,7 +10,7 @@ public record Origin(
         String id,
         RequirementBlock potential,
         RequirementBlock possible,
-        String dlcRequirement,
+        @Nullable DlcExpr dlcRequirement,
         int randomWeight,
         SecondarySpeciesConfig secondarySpecies,
         List<String> enforcedTraitIds,

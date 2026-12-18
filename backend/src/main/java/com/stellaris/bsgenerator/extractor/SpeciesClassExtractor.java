@@ -1,6 +1,8 @@
 package com.stellaris.bsgenerator.extractor;
 
-import com.stellaris.bsgenerator.config.DlcRegistry;
+import com.stellaris.bsgenerator.dlc.DlcCatalog;
+import com.stellaris.bsgenerator.dlc.DlcExpr;
+import com.stellaris.bsgenerator.dlc.DlcRequirementParser;
 import com.stellaris.bsgenerator.model.SpeciesClass;
 import com.stellaris.bsgenerator.parser.ast.ClausewitzNode;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +16,10 @@ import java.util.List;
 public class SpeciesClassExtractor {
 
     public List<SpeciesClass> extract(ClausewitzNode root) {
+        return extract(root, DlcCatalog.fallback());
+    }
+
+    public List<SpeciesClass> extract(ClausewitzNode root, DlcCatalog catalog) {
         List<SpeciesClass> classes = new ArrayList<>();
 
         for (var node : root.children()) {
@@ -52,27 +58,11 @@ public class SpeciesClassExtractor {
                 }
             }
 
-            // Extract DLC requirement from the playable block
-            String dlcRequirement = null;
-            if (playableNode != null && playableNode.isBlock()) {
-                // Try host_has_dlc first
-                String hostDlc = playableNode.childValue("host_has_dlc").orElse(null);
-                if (hostDlc != null) {
-                    dlcRequirement = DlcRegistry.fromHostDlc(hostDlc);
-                }
-                // Then try has_xxx_dlc triggers
-                if (dlcRequirement == null) {
-                    for (var child : playableNode.children()) {
-                        if (child.key() != null && child.isLeaf()) {
-                            String mapped = DlcRegistry.fromTrigger(child.key());
-                            if (mapped != null) {
-                                dlcRequirement = mapped;
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
+            // A class is offered only when it is both playable and randomizable
+            DlcExpr dlcRequirement = DlcExpr.allOf(java.util.stream.Stream.of(
+                            DlcRequirementParser.parse(playableNode, catalog),
+                            DlcRequirementParser.parse(randomizedNode, catalog))
+                    .filter(java.util.Objects::nonNull).toList());
 
             classes.add(new SpeciesClass(id, archetypeValue, dlcRequirement));
         }

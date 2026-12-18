@@ -1,5 +1,7 @@
 package com.stellaris.bsgenerator.model;
 
+import com.stellaris.bsgenerator.dlc.DlcExpr;
+
 import java.util.List;
 
 public record SpeciesTrait(
@@ -11,7 +13,7 @@ public record SpeciesTrait(
         List<String> opposites,
         boolean initial,
         boolean randomized,
-        String dlcRequirement,
+        DlcExpr dlcRequirement,
         List<String> tags,
         List<String> allowedOrigins,
         List<String> forbiddenOrigins,

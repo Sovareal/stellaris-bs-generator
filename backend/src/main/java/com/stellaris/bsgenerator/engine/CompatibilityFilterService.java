@@ -1,6 +1,7 @@
 package com.stellaris.bsgenerator.engine;
 
 import com.stellaris.bsgenerator.config.SettingsService;
+import com.stellaris.bsgenerator.dlc.DlcExpr;
 import com.stellaris.bsgenerator.model.*;
 import com.stellaris.bsgenerator.parser.cache.GameDataManager;
 import lombok.RequiredArgsConstructor;
@@ -69,8 +70,10 @@ public class CompatibilityFilterService {
      * Filters by allowed_archetypes, plus origin/civic/ethic restrictions.
      */
     public List<SpeciesTrait> getCompatibleTraits(String archetypeId, EmpireState state) {
+        var disabled = disabledDlcs();
         return gameDataManager.getSpeciesTraits().stream()
                 .filter(t -> t.allowedArchetypes().contains(archetypeId))
+                .filter(t -> !isDlcDisabled(t.dlcRequirement(), disabled))
                 .filter(t -> matchesAllowList(t.allowedSpeciesClasses(), state.speciesClass()))
                 .filter(t -> matchesAllowList(t.allowedOrigins(), state.origin()))
                 .filter(t -> matchesForbidList(t.forbiddenOrigins(), state.origin()))
@@ -113,8 +116,9 @@ public class CompatibilityFilterService {
      * Get non-gestalt ethics (for regular empire generation).
      */
     public List<Ethic> getRegularEthics() {
+        // Absolute ethics cannot be chosen at empire creation (reached in play via a fanatic ethic and an ideology)
         return gameDataManager.getEthics().stream()
-                .filter(e -> !e.isGestalt())
+                .filter(e -> !e.isGestalt() && !e.absolute())
                 .toList();
     }
 
@@ -172,9 +176,9 @@ public class CompatibilityFilterService {
         return d != null ? d : Set.of();
     }
 
-    /** Returns true if the given DLC name is in the disabled set. Null requirement = base game = never disabled. */
-    private static boolean isDlcDisabled(String dlcRequirement, java.util.Set<String> disabled) {
-        return dlcRequirement != null && disabled.contains(dlcRequirement);
+    /** True if the DLC gate cannot be satisfied with the disabled DLCs. Null gate = base game = never disabled. */
+    private static boolean isDlcDisabled(DlcExpr dlcRequirement, java.util.Set<String> disabled) {
+        return dlcRequirement != null && !dlcRequirement.isAvailable(disabled);
     }
 
     /**
@@ -188,7 +192,10 @@ public class CompatibilityFilterService {
      * Get all player-selectable graphical cultures (shipsets).
      */
     public List<GraphicalCulture> getSelectableShipsets() {
-        return gameDataManager.getGraphicalCultures();
+        var disabled = disabledDlcs();
+        return gameDataManager.getGraphicalCultures().stream()
+                .filter(g -> !isDlcDisabled(g.dlcRequirement(), disabled))
+                .toList();
     }
 
     /**

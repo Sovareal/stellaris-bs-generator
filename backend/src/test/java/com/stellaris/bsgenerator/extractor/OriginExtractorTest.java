@@ -58,7 +58,7 @@ class OriginExtractorTest {
         // There should be at least some DLC-gated origins
         // (Not all games have the same DLC, so just check structure)
         for (var origin : dlcOrigins) {
-            assertFalse(origin.dlcRequirement().isBlank(), origin.id() + " DLC requirement should not be blank");
+            assertFalse(origin.dlcRequirement().display().isBlank(), origin.id() + " DLC requirement should not be blank");
         }
     }
 

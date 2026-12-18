@@ -1,6 +1,5 @@
 package com.stellaris.bsgenerator.controller;
 
-import com.stellaris.bsgenerator.config.DlcRegistry;
 import com.stellaris.bsgenerator.config.SettingsCorruptedException;
 import com.stellaris.bsgenerator.config.SettingsService;
 import com.stellaris.bsgenerator.dto.DlcInfo;
@@ -76,7 +75,7 @@ public class SettingsController {
     }
 
     private List<DlcInfo> availableDlcs() {
-        return DlcRegistry.ALL_DLCS.stream()
+        return gameDataManager.getDlcCatalog().settingsList().stream()
                 .map(d -> new DlcInfo(d.name(), d.category()))
                 .toList();
     }

@@ -1,5 +1,7 @@
 package com.stellaris.bsgenerator.model;
 
+import com.stellaris.bsgenerator.dlc.DlcExpr;
+
 /**
  * A species class (e.g., MAM, REP, LITHOID, MACHINE) that determines the
  * visual appearance and trait availability of a species. Each species class
@@ -8,6 +10,6 @@ package com.stellaris.bsgenerator.model;
 public record SpeciesClass(
         String id,
         String archetype,
-        /** Canonical DLC name required to use this species class, or null if base-game. */
-        String dlcRequirement
+        /** DLC gate of this species class (playable and randomized), or null if base-game. */
+        DlcExpr dlcRequirement
 ) {}

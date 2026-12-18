@@ -1,5 +1,6 @@
 package com.stellaris.bsgenerator.parser.cache;
 
+import com.stellaris.bsgenerator.dlc.DlcCatalog;
 import com.stellaris.bsgenerator.config.SettingsService;
 import com.stellaris.bsgenerator.extractor.*;
 import com.stellaris.bsgenerator.icon.IconService;
@@ -66,6 +67,8 @@ public class GameDataManager {
         this.iconService = iconService;
     }
 
+    /** DLC knowledge derived from the game files; never null (hardcoded fallback until the first load). */
+    @Getter private volatile DlcCatalog dlcCatalog = DlcCatalog.fallback();
     @Getter private GameVersion gameVersion;
     @Getter private List<Ethic> ethics;
     @Getter private List<Authority> authorities;
@@ -222,19 +225,22 @@ public class GameDataManager {
     }
 
     private void extractTypedData() {
+        // Built first: the extractors resolve every DLC gate through it. Never throws.
+        var catalog = DlcCatalog.load(Path.of(settingsService.getEffectiveGamePath()));
+        dlcCatalog = catalog;
         ethics = ethicExtractor.extract(gameFileService.getEthics());
         authorities = authorityExtractor.extract(gameFileService.getAuthorities());
-        civics = civicExtractor.extract(gameFileService.getCivics());
-        origins = originExtractor.extract(gameFileService.getCivics());
+        civics = civicExtractor.extract(gameFileService.getCivics(), catalog);
+        origins = originExtractor.extract(gameFileService.getCivics(), catalog);
         speciesArchetypes = speciesArchetypeExtractor.extract(gameFileService.getSpeciesArchetypes());
-        speciesTraits = speciesTraitExtractor.extract(gameFileService.getTraits());
+        speciesTraits = speciesTraitExtractor.extract(gameFileService.getTraits(), catalog);
         allTraitIconPaths = speciesTraitExtractor.extractIconPaths(gameFileService.getTraits());
         allTraitCosts = speciesTraitExtractor.extractCosts(gameFileService.getTraits());
         allTraitOpposites = speciesTraitExtractor.extractAllTraitOpposites(gameFileService.getTraits());
         planetClasses = planetClassExtractor.extract(gameFileService.getPlanetClasses());
-        graphicalCultures = graphicalCultureExtractor.extract(gameFileService.getGraphicalCultures());
+        graphicalCultures = graphicalCultureExtractor.extract(gameFileService.getGraphicalCultures(), catalog);
         startingRulerTraits = startingRulerTraitExtractor.extract(gameFileService.getTraits());
-        speciesClasses = speciesClassExtractor.extract(gameFileService.getSpeciesClasses());
+        speciesClasses = speciesClassExtractor.extract(gameFileService.getSpeciesClasses(), catalog);
 
         // Parse leader trait GFX mappings
         Path gamePath = Path.of(settingsService.getEffectiveGamePath());

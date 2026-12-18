@@ -1,5 +1,6 @@
 package com.stellaris.bsgenerator.model;
 
+import com.stellaris.bsgenerator.dlc.DlcExpr;
 import com.stellaris.bsgenerator.model.requirement.RequirementBlock;
 
 import java.util.List;
@@ -14,6 +15,6 @@ public record Civic(
         List<String> enforcedTraitIds,
         List<String> requiredShipsetIds,
         List<String> excludedShipsetIds,
-        /** Canonical DLC name required to use this civic, or null if base-game. */
-        String dlcRequirement
+        /** DLC gate of this civic, or null if base-game. */
+        DlcExpr dlcRequirement
 ) {}
