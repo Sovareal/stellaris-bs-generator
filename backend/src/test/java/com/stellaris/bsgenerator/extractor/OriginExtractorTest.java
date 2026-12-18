@@ -107,10 +107,11 @@ class OriginExtractorTest {
     }
 
     @Test
-    void toxicKnightsHasNoNomadicNameSwap() {
-        // origin_toxic_knights has no swap_type block in game data, unlike Storm Chasers
+    void toxicKnightsHasNomadicNameSwap() {
+        // 4.6 added swap_type = { name = "origin_toxic_knights_nomadic" trigger = { is_nomadic = yes } }
+        // (4.5 had no swap_type block for this origin)
         var toxicKnights = origins.stream().filter(o -> o.id().equals("origin_toxic_knights")).findFirst().orElseThrow();
-        assertNull(toxicKnights.nomadicNameKey());
+        assertEquals("origin_toxic_knights_nomadic", toxicKnights.nomadicNameKey());
     }
 
     @Test
