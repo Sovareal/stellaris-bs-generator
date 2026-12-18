@@ -137,6 +137,21 @@ class WillpowerRequirementsMatchWikiTest {
         assertFalse(civicAvailable("civic_selective_kinship", state("auth_oligarchic", ethics, Set.of(civic), null, false)), "line: civic_selective_kinship @ assertFalse(civicAvailable('civic_selective_kinship', state(");
     }
 
+    /** Wiki cross-check 2026-12-18: the game declares these as NOT = { value = A value = B ... } and only the first used to count. */
+    @Test
+    void multiValueNotExclusionsAreAllHonoured() {
+        var ethics = Set.of("ethic_fanatic_authoritarian", "ethic_egalitarian");
+        for (String other : Set.of("civic_warrior_culture", "civic_shared_burden", "civic_slaver_guilds",
+                "civic_corporate_hedonism", "civic_dystopian_society")) {
+            assertFalse(civicAvailable("civic_pleasure_seekers", state("auth_oligarchic", ethics, Set.of(other), null, false)),
+                    "Pleasure Seekers must be excluded by " + other);
+        }
+        assertFalse(civicAvailable("civic_shared_burden", state("auth_oligarchic", fanatic("egalitarian"), Set.of("civic_pleasure_seekers"), null, false)),
+                "Shared Burden vs Pleasure Seekers (wiki lists both directions)");
+        assertFalse(civicAvailable("civic_technocracy", state("auth_oligarchic", fanatic("materialist"), Set.of("civic_shared_burden"), null, false)),
+                "Technocracy vs Shared Burden");
+    }
+
     @Test
     void openStarsSovereigntyIsExcludedByFearOfTheDark() {
         var ethics = fanatic("xenophile");

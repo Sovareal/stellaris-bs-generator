@@ -13,6 +13,29 @@ import static org.junit.jupiter.api.Assertions.*;
 class RequirementBlockParserTest {
 
     @Test
+    void notWithSeveralValuesMeansNoneOfThem() {
+        // civics = { NOT = { value = civic_a value = civic_b } }: Clausewitz NOT with several conditions is NOR
+        var node = ClausewitzNode.block("possible", List.of(
+                ClausewitzNode.block("civics", List.of(
+                        ClausewitzNode.block("NOT", List.of(
+                                ClausewitzNode.leaf("value", "civic_a"),
+                                ClausewitzNode.leaf("value", "civic_b")))))));
+        var block = RequirementBlockParser.parse(node);
+        var reqs = block.get(RequirementCategory.CIVICS);
+        assertEquals(1, reqs.size());
+        assertEquals(new Requirement.Nor(List.of("civic_a", "civic_b")), reqs.getFirst());
+    }
+
+    @Test
+    void notWithOneValueStaysNot() {
+        var node = ClausewitzNode.block("possible", List.of(
+                ClausewitzNode.block("civics", List.of(
+                        ClausewitzNode.block("NOT", List.of(ClausewitzNode.leaf("value", "civic_a")))))));
+        var reqs = RequirementBlockParser.parse(node).get(RequirementCategory.CIVICS);
+        assertEquals(new Requirement.Not("civic_a"), reqs.getFirst());
+    }
+
+    @Test
     void nullNodeReturnsNull() {
         assertNull(RequirementBlockParser.parse(null));
     }
