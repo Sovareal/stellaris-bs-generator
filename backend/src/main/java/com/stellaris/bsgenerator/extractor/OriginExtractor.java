@@ -114,7 +114,12 @@ public class OriginExtractor {
                     .findFirst()
                     .orElse(null);
 
-            origins.add(new Origin(id, potential, possible, dlcRequirement, randomWeight, secondarySpecies, enforcedTraitIds, iconPath, habitabilityPreference, requiredShipsetIds, excludedShipsetIds, nomadicNameKey));
+            // Civic slots: the origin's own modifier block (Great Mosaic starts with 3 slots instead of 2)
+            int extraCivicSlots = node.child("modifier")
+                    .map(m -> m.childInt("country_government_civic_points_add", 0))
+                    .orElse(0);
+
+            origins.add(new Origin(id, potential, possible, dlcRequirement, randomWeight, secondarySpecies, enforcedTraitIds, iconPath, habitabilityPreference, requiredShipsetIds, excludedShipsetIds, nomadicNameKey, extraCivicSlots));
         }
 
         log.info("Extracted {} playable origins", origins.size());

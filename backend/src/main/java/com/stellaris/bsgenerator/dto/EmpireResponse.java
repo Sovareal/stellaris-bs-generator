@@ -73,8 +73,10 @@ public record EmpireResponse(
         var map = new LinkedHashMap<String, Boolean>();
         map.put("ethics", available);
         map.put("authority", available);
-        map.put("civic1", available);
-        map.put("civic2", available);
+        // one reroll slot per civic the empire actually has (Great Mosaic has 3)
+        for (int i = 1; i <= empire.civics().size(); i++) {
+            map.put("civic" + i, available);
+        }
         map.put("origin", available);
         if (empire.nomadic()) {
             map.put("arkship_type", available);

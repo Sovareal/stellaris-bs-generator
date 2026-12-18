@@ -67,7 +67,7 @@ class EmpireGeneratorServiceTest {
         assertNotNull(empire);
         assertFalse(empire.ethics().isEmpty(), "Should have ethics");
         assertNotNull(empire.authority(), "Should have authority");
-        assertEquals(2, empire.civics().size(), "Should have 2 civics");
+        assertEquals(EmpireGeneratorService.civicSlots(empire.origin()), empire.civics().size(), "Civics must fill the origin's slots (2, or 3 for Great Mosaic)");
         assertNotNull(empire.origin(), "Should have origin");
         assertNotNull(empire.speciesArchetype(), "Should have archetype");
         assertNotNull(empire.speciesTraits(), "Should have traits list");
@@ -83,7 +83,7 @@ class EmpireGeneratorServiceTest {
     @Test
     void civicsAreDifferent() {
         var empire = generator.generate();
-        assertEquals(2, empire.civics().size());
+        assertEquals(EmpireGeneratorService.civicSlots(empire.origin()), empire.civics().size());
         assertNotEquals(empire.civics().get(0).id(), empire.civics().get(1).id(),
                 "Two civics must be different");
     }
@@ -157,7 +157,7 @@ class EmpireGeneratorServiceTest {
         assertEquals(3, totalCost, "Ethics cost must equal 3");
 
         // Validate 2 different civics
-        assertEquals(2, empire.civics().size());
+        assertEquals(EmpireGeneratorService.civicSlots(empire.origin()), empire.civics().size());
 
         // Note: traitPointsUsed may exceed traitPointsBudget in the initial enforced-only state
         // (e.g., Evolutionary Predators origin has Malleable Genes +6 vs budget 2). The player
@@ -188,7 +188,7 @@ class EmpireGeneratorServiceTest {
             }
         }
 
-        assertEquals(2, empire.civics().size());
+        assertEquals(EmpireGeneratorService.civicSlots(empire.origin()), empire.civics().size());
         // Note: traitPointsUsed may exceed budget in the initial enforced-only state — that's valid.
     }
 

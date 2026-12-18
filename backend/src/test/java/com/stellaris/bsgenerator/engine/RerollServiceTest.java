@@ -80,7 +80,7 @@ class RerollServiceTest {
                 var updated = rerollService.reroll(session, RerollCategory.AUTHORITY);
                 assertNotNull(updated);
                 assertFalse(session.canReroll(), "Reroll should be used up");
-                assertEquals(2, updated.civics().size(), "Civics should still be 2");
+                assertEquals(EmpireGeneratorService.civicSlots(updated.origin()), updated.civics().size(), "Civic slots should be unchanged");
                 return;
             } catch (GenerationException e) {
                 // This empire had no alternative authority (locked by civics/origin); try next

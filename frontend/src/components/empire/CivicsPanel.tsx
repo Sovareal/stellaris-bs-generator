@@ -7,8 +7,9 @@ import { Tag } from "./Tag";
 import { RowReroll } from "./RowReroll";
 import type { EmpireResponse } from "@/types/empire";
 
-const SLOT_LABELS = ["SLOT.1", "SLOT.2"] as const;
-const CATEGORIES = ["civic1", "civic2"] as const;
+// Two civic slots normally; origins such as Great Mosaic grant a third (the backend sends one reroll key per civic)
+const SLOT_LABELS = ["SLOT.1", "SLOT.2", "SLOT.3"] as const;
+const CATEGORIES = ["civic1", "civic2", "civic3"] as const;
 
 interface CivicsPanelProps {
   empire: EmpireResponse;
@@ -28,7 +29,7 @@ export function CivicsPanel({ empire }: CivicsPanelProps) {
     <Panel
       code="IDE.03"
       title="Civics"
-      headerTag={<Tag>{empire.civics.length}/2</Tag>}
+      headerTag={<Tag>{empire.civics.length}/{empire.civics.length}</Tag>}
     >
       {empire.civics.map((civic, i) => {
         const cat = CATEGORIES[i];

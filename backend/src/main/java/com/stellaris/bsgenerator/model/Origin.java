@@ -18,5 +18,7 @@ public record Origin(
         String habitabilityPreference,
         List<String> requiredShipsetIds,
         List<String> excludedShipsetIds,
-        @Nullable String nomadicNameKey
+        @Nullable String nomadicNameKey,
+        /** Extra civic slots granted by the origin (Great Mosaic: +1). From modifier country_government_civic_points_add. */
+        int extraCivicSlots
 ) {}

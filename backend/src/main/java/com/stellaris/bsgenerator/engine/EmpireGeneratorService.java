@@ -102,10 +102,17 @@ public class EmpireGeneratorService {
         state = state.withOrigin(origin.id());
 
         // 5b. Post-validate civics against origin (some origins restrict civics)
+        int civicSlots = civicSlots(origin);
         if (!civicsStillValid(civics, state)) {
-            civics = pickCivics(state, CIVIC_COUNT);
+            // Start over with the origin known; the rejected civics must not constrain the new picks
+            civics = pickCivics(state.withCivics(Set.of()), civicSlots);
             state = state.withCivics(toIdSet(civics));
         }
+
+        // 5c. Origins that grant civic slots (Great Mosaic: 3 instead of 2) get the extra civics now
+        //     that the origin is known
+        civics = fillCivicSlots(state, civics, civicSlots);
+        state = state.withCivics(toIdSet(civics));
 
         // 6. Build enforced-only trait list — random traits start empty; user rolls one by one
         var allEnforcedTraitIds = collectEnforcedTraitIds(origin, civics);
@@ -307,6 +314,23 @@ public class EmpireGeneratorService {
             throw new GenerationException("No compatible authorities for ethics: " + state.ethics());
         }
         return WeightedRandom.select(compatible, Authority::randomWeight, random);
+    }
+
+    /** Civic slots an empire with this origin starts with: 2, plus whatever the origin grants. */
+    static int civicSlots(Origin origin) {
+        return CIVIC_COUNT + Math.max(0, origin.extraCivicSlots());
+    }
+
+    /**
+     * Extends {@code civics} to {@code slots} entries by picking compatible civics for the given
+     * state (which must already contain the origin and the current civics). Returns the list
+     * unchanged when it is already full.
+     */
+    List<Civic> fillCivicSlots(EmpireState state, List<Civic> civics, int slots) {
+        if (civics.size() >= slots) return civics;
+        var filled = new ArrayList<>(civics);
+        filled.addAll(pickCivics(state, slots - civics.size()));
+        return List.copyOf(filled);
     }
 
     /** Package-private: picks CIVIC_COUNT civics for a given state. Used by RerollService. */
@@ -775,7 +799,7 @@ public class EmpireGeneratorService {
 
     private boolean civicsStillValid(List<Civic> civics, EmpireState state) {
         for (var civic : civics) {
-            if (!evaluator.evaluateBoth(civic.potential(), civic.possible(), state)) {
+            if (!evaluator.evaluateBoth(civic.potential(), civic.possible(), state.withCivicsDecided())) {
                 return false;
             }
         }

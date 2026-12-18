@@ -5,6 +5,7 @@ public enum RerollCategory {
     AUTHORITY,
     CIVIC1,
     CIVIC2,
+    CIVIC3,
     ORIGIN,
     TRAIT_SINGLE,
     TRAIT_ADD,

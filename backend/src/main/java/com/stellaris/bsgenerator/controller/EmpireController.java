@@ -83,6 +83,7 @@ public class EmpireController {
             case "authority" -> RerollCategory.AUTHORITY;
             case "civic1" -> RerollCategory.CIVIC1;
             case "civic2" -> RerollCategory.CIVIC2;
+            case "civic3" -> RerollCategory.CIVIC3;
             case "origin" -> RerollCategory.ORIGIN;
             case "homeworld" -> RerollCategory.HOMEWORLD;
             case "shipset" -> RerollCategory.SHIPSET;

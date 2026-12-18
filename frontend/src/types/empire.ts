@@ -25,6 +25,7 @@ export type RerollCategory =
   | "authority"
   | "civic1"
   | "civic2"
+  | "civic3"
   | "origin"
   | "trait_single"
   | "trait_add"

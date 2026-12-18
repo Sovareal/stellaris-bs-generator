@@ -42,6 +42,7 @@ public class RerollService {
             case AUTHORITY -> rerollAuthority(empire);
             case CIVIC1 -> rerollCivic(empire, 0);
             case CIVIC2 -> rerollCivic(empire, 1);
+            case CIVIC3 -> rerollCivic(empire, 2);
             case ORIGIN -> rerollOrigin(empire);
             case HOMEWORLD -> rerollHomeworld(empire);
             case SHIPSET -> rerollShipset(empire);
@@ -77,7 +78,7 @@ public class RerollService {
             state = state.withAuthority(empire.authority().id());
             boolean civicsCompatible = true;
             for (var civic : empire.civics()) {
-                if (!evaluator.evaluateBoth(civic.potential(), civic.possible(), state)) {
+                if (!evaluator.evaluateBoth(civic.potential(), civic.possible(), state.withCivicsDecided())) {
                     civicsCompatible = false;
                     break;
                 }
@@ -123,7 +124,7 @@ public class RerollService {
                 .withNomadic(empire.nomadic());
         var compatible = filterService.getCompatibleAuthorities(state).stream()
                 .filter(a -> !a.id().equals(empire.authority().id()))
-                .filter(a -> filterService.getCompatibleCivics(state.withAuthority(a.id())).size() >= 2)
+                .filter(a -> filterService.getCompatibleCivics(state.withAuthority(a.id())).size() >= empire.civics().size())
                 .toList();
 
         if (compatible.isEmpty()) {
@@ -150,7 +151,7 @@ public class RerollService {
                 if (j != i) otherIds.add(updatedCivics.get(j).id());
             }
             var checkState = newState.withCivics(otherIds);
-            if (!evaluator.evaluateBoth(civic.potential(), civic.possible(), checkState)) {
+            if (!evaluator.evaluateBoth(civic.potential(), civic.possible(), checkState.withCivicsDecided())) {
                 // Civic is incompatible with the new authority — replace it
                 var pickable = filterService.getCompatibleCivics(checkState).stream()
                         .filter(c -> !otherIds.contains(c.id()))
@@ -215,13 +216,20 @@ public class RerollService {
     }
 
     private GeneratedEmpire rerollCivic(GeneratedEmpire empire, int index) {
-        var otherCivicId = empire.civics().get(1 - index).id();
+        if (index >= empire.civics().size()) {
+            throw new IllegalArgumentException("This empire has no civic slot " + (index + 1));
+        }
+        var otherCivicIds = new HashSet<String>();
+        for (int i = 0; i < empire.civics().size(); i++) {
+            if (i != index) otherCivicIds.add(empire.civics().get(i).id());
+        }
         var state = EmpireState.empty()
                 .withEthics(toEthicIds(empire.ethics()))
                 .withAuthority(empire.authority().id())
                 .withSpeciesArchetype(empire.speciesArchetype().id())
                 .withSpeciesClass(empire.speciesClass())
-                .withCivics(Set.of(otherCivicId))
+                .withCivics(otherCivicIds)
+                .withOrigin(empire.origin().id())
                 .withNomadic(empire.nomadic());
 
         var compatible = filterService.getCompatibleCivics(state).stream()
@@ -290,7 +298,7 @@ public class RerollService {
                 .withSpeciesClass(empire.speciesClass())
                 .withNomadic(empire.nomadic())
                 .withOrigin(newOrigin.id());
-        var newCivics = revalidateCivics(empire.civics(), stateForCivics);
+        var newCivics = adjustCivicSlots(empire.civics(), newOrigin, stateForCivics);
         var stateWithOrigin = stateForCivics.withCivics(toCivicIds(newCivics));
 
         // Re-generate secondary species when origin changes
@@ -355,7 +363,7 @@ public class RerollService {
                 : generatorService.pickOrigin(state);
         state = state.withOrigin(newOrigin.id());
 
-        List<Civic> newCivics = revalidateCivics(empire.civics(), state);
+        List<Civic> newCivics = adjustCivicSlots(empire.civics(), newOrigin, state);
         state = state.withCivics(toCivicIds(newCivics));
 
         var newSecondary = generatorService.generateSecondarySpecies(newOrigin, newCivics, empire.speciesClass());
@@ -405,6 +413,18 @@ public class RerollService {
     }
 
     /**
+     * Fits the civics to the new origin: drops the last civic(s) when the origin grants fewer slots
+     * (leaving Great Mosaic), re-validates the rest against the new origin, then picks extra civics
+     * when the origin grants more (entering Great Mosaic). {@code state} must contain the new origin.
+     */
+    private List<Civic> adjustCivicSlots(List<Civic> current, Origin newOrigin, EmpireState state) {
+        int slots = EmpireGeneratorService.civicSlots(newOrigin);
+        var kept = current.size() > slots ? current.subList(0, slots) : current;
+        var revalidated = revalidateCivics(kept, state);
+        return generatorService.fillCivicSlots(state.withCivics(toCivicIds(revalidated)), revalidated, slots);
+    }
+
+    /**
      * Re-validates each civic against the given state, replacing any that are no longer
      * compatible (e.g. nomadic-exclusive civics when flipping to non-nomadic, or a civic whose
      * own possible-block forbids the newly-picked origin, like Planetscapers vs Shattered Ring).
@@ -414,7 +434,7 @@ public class RerollService {
         var runningState = state;
         for (var civic : current) {
             Civic kept = civic;
-            if (!evaluator.evaluateBoth(civic.potential(), civic.possible(), runningState)) {
+            if (!evaluator.evaluateBoth(civic.potential(), civic.possible(), runningState.withCivicsDecided())) {
                 var pickable = filterService.getCompatibleCivics(runningState);
                 if (pickable.isEmpty()) {
                     throw new GenerationException("No replacement civic available for: " + civic.id());
@@ -1064,6 +1084,7 @@ public class RerollService {
             case AUTHORITY -> old.authority().id() + " → " + updated.authority().id();
             case CIVIC1 -> old.civics().get(0).id() + " → " + updated.civics().get(0).id();
             case CIVIC2 -> old.civics().get(1).id() + " → " + updated.civics().get(1).id();
+            case CIVIC3 -> old.civics().get(2).id() + " → " + updated.civics().get(2).id();
             case ORIGIN -> old.origin().id() + " → " + updated.origin().id();
             case HOMEWORLD -> old.homeworld().id() + " → " + updated.homeworld().id();
             case SHIPSET -> old.shipset().id() + " → " + updated.shipset().id();
