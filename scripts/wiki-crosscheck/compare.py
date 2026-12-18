@@ -1,0 +1,470 @@
+"""Compares the official wiki (pages/*.txt from split_pages.py) with what the app extracts (app_dump.json
+from WikiCrossCheckDumpTool). Prints only differences, capped, so the model reads a few dozen lines instead of
+the pages themselves.
+
+Usage: python -I -X utf8 compare.py <work-dir>     (work-dir holds app_dump.json and pages/)
+Env:   CAP=<n> lines per section (default 40), GAME_PATH=<stellaris dir> (for the DLC name list)
+
+Method notes (why the output is readable):
+- Exclusions are compared after SYMMETRISING both sides (the wiki lists A excludes B on both rows, the game data
+  often declares it on one civic only; the generator's civic filter is symmetric since phase 93).
+- Ethic tiers collapse (Absolute -> Fanatic for requirements, all tiers -> base for exclusions).
+- The wiki group 'Genocidal' expands to the genocidal civics; 'Machine species' = machine founder species.
+- Authority/ethic boilerplate that the wiki leaves implicit on the Hive/Machine/Corporate civic pages is ignored
+  on the app side (civics only).
+"""
+import json
+import os
+import re
+import sys
+from collections import defaultdict
+
+W = sys.argv[1]
+CAP = int(os.environ.get("CAP", "40"))
+app = json.load(open(os.path.join(W, "app_dump.json"), encoding="utf-8"))
+ICON = re.compile(r"\u27e6([^\u27e7]*)\u27e7")
+
+
+# ----------------------------------------------------------------------------- parsing helpers
+def rows(t):
+    """Rows (id, cells, heading). Every chunk repeats the headings, so a row belongs to the last heading seen."""
+    out, heading = [], ""
+    for r in t.split("@@ROW")[1:]:
+        r = r.lstrip()
+        main, sep, after = r.partition("@@H")
+        h_here = heading
+        if sep:
+            heads = re.findall(r"@@H ([^\n]*)", "@@H" + after)
+            if heads:
+                heading = heads[-1].strip()
+        rid, _, rest = main.partition(" ")
+        if "\n" in rid:
+            rid, _, tail = rid.partition("\n")
+            rest = tail + " " + rest
+        parts = re.split(r"\|\|(TD|TH)(\d*)\|\|", rest)
+        cells = [re.sub(r"\s+", " ", parts[0]).strip()]
+        for i in range(1, len(parts), 3):
+            cells.append(re.sub(r"\s+", " ", parts[i + 2]).strip())
+        if len(cells) > 1 and cells[-1] == "":
+            cells = cells[:-1]
+        out.append((rid, cells, h_here))
+    return out
+
+
+def page(name):
+    p = os.path.join(W, "pages", name + ".txt")
+    return open(p, encoding="utf-8").read() if os.path.exists(p) else ""
+
+
+def norm(s):
+    s = s.lower().replace(".png", "")
+    s = re.sub(r"\(.*?\)", "", s)
+    return re.sub(r"[^a-z0-9]", "", s)
+
+
+def icons(cell):
+    return [a.strip() for a in ICON.findall(cell)]
+
+
+def text_only(cell):
+    return re.sub(r"\s+", " ", ICON.sub(" ", cell)).strip()
+
+
+GENOCIDAL = ["Fanatic Purifiers", "Devouring Swarm", "Determined Exterminator", "Pyromanic Instinct", "Scorched World Heralds"]
+STRIP_WORDS = re.compile(r"(species|authority|homeworld|founder)$")
+
+
+def key(n, excluded):
+    """Canonical key of a requirement name."""
+    n = n.strip().lower()
+    n = re.sub(r"^absolute ", "fanatic ", n)
+    if excluded:
+        n = re.sub(r"^fanatic ", "", n)
+    k = norm(n)
+    k = {"machinespecies": "machinefounder", "machinefounderspecies": "machinefounder", "tankvesselspecies": "tankvessel"}.get(k, k)
+    k = STRIP_WORDS.sub("", k) if len(k) > 8 else k
+    return k
+
+
+# ----------------------------------------------------------------------------- app side
+id2name = {}
+for kind in ("origins", "civics"):
+    for e in app[kind]:
+        id2name[e["id"]] = e["name"] or e["id"]
+id2name.update(app["ethicNames"])
+id2name.update(app["authorityNames"])
+CLASS = {"FUN": "Fungoid", "PLANT": "Plantoid", "LITHOID": "Lithoid", "NECROID": "Necroid", "AQUATIC": "Aquatic",
+         "TOX": "Toxoid", "INF": "Infernal", "ROBOT": "Robot", "MAM": "Mammalian", "REP": "Reptilian", "AVI": "Avian",
+         "ART": "Arthropoid", "MOL": "Molluscoid"}
+ARCH = {"MACHINE": "Machine founder species"}
+BOILER_CIVIC = {"corporate", "gestaltconsciousness", "hivemind", "machineintelligence"}
+
+
+def app_reqs(entity, civic):
+    req, exc = set(), set()
+
+    def name(i, cat):
+        if cat == "SPECIES_ARCHETYPE":
+            return ARCH.get(i, i)
+        if cat == "SPECIES_CLASS":
+            return CLASS.get(i, i)
+        if cat == "IS_NOMADIC":
+            return "Nomadic"
+        return id2name.get(i, i)
+
+    def add(cat, reqs):
+        if cat in ("GRAPHICAL_CULTURE",):
+            return
+        for r in reqs:
+            if "req" in r:
+                if cat == "IS_NOMADIC":
+                    (req if r["req"] == "yes" else exc).add("Nomadic")
+                else:
+                    req.add(name(r["req"], cat))
+            elif "not" in r:
+                exc.add(name(r["not"], cat))
+            elif "nor" in r:
+                exc.update(name(v, cat) for v in r["nor"])
+            elif "or" in r:
+                req.update(name(v, cat) for v in r["or"])
+
+    for blk in (entity["potential"], entity["possible"]):
+        for cat, reqs in blk.items():
+            if cat == "CROSS_OR":
+                for group in reqs:
+                    for c2, r2 in group.items():
+                        add(c2, r2)
+            elif cat != "COUNTRY_TYPE":
+                add(cat, reqs)
+    return req, exc
+
+
+def wiki_reqs(cell):
+    """A 'No' icon starts an excluded group; everything before the first one is required."""
+    req, exc = set(), set()
+    cur = req
+    for m in re.finditer(r"\u27e6([^\u27e7]*)\u27e7|([^\u27e6\u27e7]+)", cell):
+        if m.group(1) is not None:
+            if m.group(1).strip().lower() == "no.png":
+                cur = exc
+            continue
+        for piece in re.split(r"\s+\bor\b\s+|\(or\s*\)|\bEither:|\bAny\b", m.group(2)):
+            piece = re.sub(r"\(or\s*$", "", piece).strip(" ()")
+            if len(piece) > 1:
+                cur.add(piece)
+    if "Genocidal" in exc:
+        exc.discard("Genocidal")
+        exc.update(GENOCIDAL)
+    return req, exc
+
+
+# ----------------------------------------------------------------------------- collect entities
+class E:  # one comparable entity (origin or civic) per side
+    def __init__(self, label, name):
+        self.label, self.name = label, name
+        self.req, self.exc = set(), set()
+        self.ids = set()
+
+
+wiki, appx = {}, {}
+report = defaultdict(list)
+stats = defaultdict(lambda: defaultdict(int))
+
+
+def diff(section, line):
+    report[section].append(line)
+
+
+KNOWN_DLC = []
+gp = os.environ.get("GAME_PATH", "F:/Games/SteamLibrary/steamapps/common/Stellaris")
+if os.path.isdir(os.path.join(gp, "dlc")):
+    for d in sorted(os.listdir(os.path.join(gp, "dlc"))):
+        for f in os.listdir(os.path.join(gp, "dlc", d)):
+            if f.endswith(".dlc"):
+                m = re.search(r'^name\s*=\s*"([^"]+)"', open(os.path.join(gp, "dlc", d, f), encoding="utf-8").read(), re.M)
+                if m:
+                    KNOWN_DLC.append(m.group(1))
+known_dlc = {norm(n) for n in KNOWN_DLC}
+
+# --- origins (wiki)
+by_name_o = {norm(o["name"] or o["id"]): o for o in app["origins"]}
+for rid, cells, heading in rows(page("Origin")):
+    if heading.startswith("Unselectable") or len(cells) < 4:
+        continue
+    ic = [a for a in icons(cells[0]) if not a.lower().endswith(".png")]
+    if not ic:
+        txt = norm(text_only(cells[0]))
+        hit = max((n for n in by_name_o if txt.startswith(n)), key=len, default=None)
+        if not hit:
+            continue
+        ic = [by_name_o[hit]["name"]]
+    nm = ic[0]
+    k = norm(nm)
+    e = E("origin " + nm, nm)
+    e.req, e.exc = wiki_reqs(cells[2]) if len(cells) > 2 else (set(), set())
+    wiki[("o", k)] = e
+    o = by_name_o.get(k)
+    if not o:
+        diff("origins", f"{nm}: on wiki, NOT in app")
+        continue
+    stats["origins"]["compared"] += 1
+    probs = []
+    w = re.sub(r"[^0-9]", "", cells[3])
+    if w and int(w) != o["weight"]:
+        probs.append(f"weight wiki {w} vs app {o['weight']}")
+    slots = re.search(r"\+(\d+) Civic Slots", cells[1])
+    ws = int(slots.group(1)) if slots else 0
+    if ws != o["extraCivicSlots"]:
+        probs.append(f"civic slots wiki +{ws} vs app +{o['extraCivicSlots']}")
+    wd = {norm(a) for a in icons(cells[-1])}
+    wd = {x for x in wd if any(x == kd or kd.startswith(x) or x.startswith(kd) for kd in known_dlc)}
+    ad = {norm(a) for a in o["dlc"]}
+    if not all(any(a == x or a.startswith(x) or x.startswith(a) for x in wd) for a in ad) or (wd and not ad):
+        probs.append(f"DLC wiki {sorted(wd)} vs app {sorted(ad)}")
+    if probs:
+        stats["origins"]["differ"] += 1
+        diff("origins", f"{nm}: " + "; ".join(probs))
+for k, o in by_name_o.items():
+    if ("o", k) not in wiki:
+        diff("origins", f"{o['name']} ({o['id']}): in app, not in the wiki's selectable origins")
+    ae = E("origin " + o["name"], o["name"])
+    ae.ids.add(o["id"])
+    ae.req, ae.exc = app_reqs(o, False)
+    appx[("o", k)] = ae
+
+# --- civics (wiki)
+by_name_c = defaultdict(list)
+for c in app["civics"]:
+    by_name_c[norm(c["name"] or c["id"])].append(c)
+seen = set()
+REQ_HINT = re.compile(r"No\.png|Fanatic|Absolute|Authoritarian|Egalitarian|Spiritualist|Materialist|Militarist|Pacifist|Xenophile|Xenophobe|Oligarchic|Dictatorial|Imperial|Democratic|founder species|Nomadic|Gestalt|species|Corporate|Hive|Machine")
+for pg in ("Civics", "Hive_mind_civics", "Machine_intelligence_civics", "Corporate_civics"):
+    for rid, cells, heading in rows(page(pg)):
+        if re.match(r"(Unselectable|Unplayable|Pre-FTL|Fallen empire|Enclave|Genocidal|Sovereign)", heading) or len(cells) < 4:
+            continue
+        ic = [a for a in icons(cells[0]) if not a.lower().endswith(".png")]
+        if not ic:
+            continue
+        nm = ic[0]
+        k = norm(nm)
+        label = f"{nm} [{pg}]"
+        cands = by_name_c.get(k, [])
+        req_idx = next((i for i in range(len(cells) - 1, 0, -1) if REQ_HINT.search(cells[i])), None)
+        e = E("civic " + label, nm)
+        e.req, e.exc = wiki_reqs(cells[req_idx]) if req_idx else (set(), set())
+        wiki[("c", k)] = e
+        if not cands:
+            diff("civics", f"{label}: on wiki, NOT in app")
+            continue
+        seen.update(c["id"] for c in cands)
+        stats["civics"]["compared"] += 1
+for c in app["civics"]:
+    k = norm(c["name"] or c["id"])
+    ae = E("civic " + (c["name"] or c["id"]), c["name"] or c["id"])
+    ae.ids.add(c["id"])
+    ae.req, ae.exc = app_reqs(c, True)
+    ae.req = {n for n in ae.req if key(n, False) not in BOILER_CIVIC}
+    ae.exc = {n for n in ae.exc if key(n, True) not in BOILER_CIVIC}
+    appx.setdefault(("c", k), ae)
+    if c["id"] not in seen and ("c", k) in wiki:
+        pass
+
+# ----------------------------------------------------------------------------- symmetric closure + comparison
+def closure(entities):
+    """exclusions symmetric over all origins and civics of that side"""
+    by_key = defaultdict(list)
+    for (kind, _k), e in entities.items():
+        by_key[key(e.name, True)].append(e)
+    ex = {id(e): {key(n, True) for n in e.exc} for e in entities.values()}
+    for e in entities.values():
+        mine = key(e.name, True)
+        for other in list(ex[id(e)]):
+            for oe in by_key.get(other, []):
+                ex[id(oe)].add(mine)
+    return ex
+
+
+def auth_classes(raw):
+    """Authority classes a civic can exist in: corp / hive / machine / std (None = unrestricted)."""
+    allowed = {"corp", "hive", "machine", "std"}
+    def cls(i):
+        return "corp" if "corporate" in i else "hive" if "hive" in i else "machine" if "machine" in i else "std"
+    for blk in (raw["potential"], raw["possible"]):
+        for cat, reqs in blk.items():
+            groups = [(cat, reqs)] if cat != "CROSS_OR" else [(c2, r2) for g in reqs for c2, r2 in g.items()]
+            for c2, r2 in groups:
+                if c2 == "ETHICS":
+                    for r in r2:
+                        if "not" in r and "gestalt" in r["not"]:
+                            allowed -= {"hive", "machine"}
+                if c2 != "AUTHORITY":
+                    continue
+                for r in r2:
+                    if "req" in r: allowed &= {cls(r["req"])}
+                    elif "or" in r: allowed &= {cls(v) for v in r["or"]}
+                    elif "not" in r and "corporate" in r["not"]: allowed -= {"corp"}
+                    elif "not" in r and "gestalt" in r["not"]: allowed -= {"hive", "machine"}
+    return allowed
+
+
+civic_auth = {}
+for c in app["civics"] + app["origins"]:
+    civic_auth[key(c["name"] or c["id"], True)] = auth_classes(c)
+
+
+def coexist(a, b):
+    x, y = civic_auth.get(a), civic_auth.get(b)
+    return not (x is not None and y is not None and not (x & y))
+
+
+wex, aex = closure(wiki), closure(appx)
+for ex_map in (wex, aex):
+    for ent in list(wiki.values()) + list(appx.values()):
+        if id(ent) in ex_map:
+            me = key(ent.name, True)
+            ex_map[id(ent)] = {o for o in ex_map[id(ent)] if coexist(me, o)}
+names = {}
+for d in (wiki, appx):
+    for e in d.values():
+        names[key(e.name, True)] = e.name
+        for n in e.req | e.exc:
+            names.setdefault(key(n, True), n)
+            names.setdefault(key(n, False), n)
+
+
+def reqkeys(e):
+    s = {key(n, False) for n in e.req}
+    for k_ in list(s):
+        if k_.startswith("fanatic") and k_[7:] in s:
+            s.discard(k_)
+    return s
+
+
+for kd, section in (("o", "origin requirements"), ("c", "civic requirements")):
+    for (kind, k), we in wiki.items():
+        if kind != kd:
+            continue
+        ae = appx.get((kind, k))
+        if ae is None:
+            continue
+        stats[section]["compared"] += 1
+        parts = []
+        wr, ar = reqkeys(we), reqkeys(ae)
+        if wr - ar: parts.append("wiki requires, app does not: " + ", ".join(sorted(names.get(x, x) for x in wr - ar)))
+        if ar - wr: parts.append("app requires, wiki does not: " + ", ".join(sorted(names.get(x, x) for x in ar - wr)))
+        wx, ax = wex[id(we)], aex[id(ae)]
+        if wx - ax: parts.append("wiki excludes, app does NOT: " + ", ".join(sorted(names.get(x, x) for x in wx - ax)))
+        if ax - wx: parts.append("app excludes, wiki does not: " + ", ".join(sorted(names.get(x, x) for x in ax - wx)))
+        if parts:
+            stats[section]["differ"] += 1
+            diff(section, f"{we.label}: " + " | ".join(parts))
+
+# ----------------------------------------------------------------------------- wiki exclusion pairs (for the stress test)
+by_key_app = defaultdict(list)
+for e in appx.values():
+    by_key_app[key(e.name, True)].append(e)
+pairs = set()
+for (kind, k), we in wiki.items():
+    ae = appx.get((kind, k))
+    if ae is None:
+        continue
+    mine = key(we.name, True)
+    for other in wex[id(we)]:
+        if "shipset" in other or other == mine:
+            continue
+        for oe in by_key_app.get(other, []):
+            for a in ae.ids:
+                for b in oe.ids:
+                    if a != b:
+                        pairs.add(tuple(sorted((a, b))))
+json.dump(sorted(pairs), open(os.path.join(W, "wiki_pairs.json"), "w", encoding="utf-8"))
+print("wiki exclusion pairs emitted:", len(pairs))
+
+# ----------------------------------------------------------------------------- SPECIES TRAITS
+by_name_t = {}
+for tr in app["speciesTraits"]:
+    by_name_t[norm(tr["name"] or tr["id"])] = tr
+    by_name_t.setdefault(norm(re.sub(r"^trait_", "", tr["id"])), tr)
+id_to_trait = {tr["id"]: tr for tr in app["speciesTraits"]}
+wiki_trait_names = set()
+NUM = re.compile(r"^[+\u2212-]?\d+$")
+for pg in ("Biological_traits", "Machine_traits"):
+    for rid, cells, heading in rows(page(pg)):
+        if len(cells) < 4:
+            continue
+        nm = text_only(cells[0])
+        if not nm or len(nm) > 60:
+            continue
+        wiki_trait_names.update((norm(nm), norm(rid)))
+        tr = by_name_t.get(norm(nm)) or by_name_t.get(norm(rid))
+        if not tr:
+            continue
+        stats["species traits"]["compared"] += 1
+        probs = []
+        cost = next((c for c in cells[1:] if NUM.match(c)), None)
+        if cost is not None:
+            wc = int(cost.replace("\u2212", "-").replace("+", ""))
+            if wc != tr["cost"]:
+                probs.append(f"cost wiki {wc} vs app {tr['cost']}")
+        wopp = set()
+        for c in cells[1:4]:
+            if text_only(c) == "" and icons(c):
+                res = {by_name_t[norm(a)]["id"] for a in icons(c) if norm(a) in by_name_t}
+                if res:
+                    wopp = res
+                    break
+        aopp = {o for o in tr["opposites"] if o in id_to_trait}
+        if wopp and wopp != aopp:
+            nm_of = lambda s: ", ".join(sorted(id_to_trait[i]["name"] or i for i in s))
+            # same-named traits (duplicates in the game data) are not a difference
+            wn = {id_to_trait[i]["name"] for i in wopp}
+            an = {id_to_trait[i]["name"] for i in aopp}
+            if wn != an:
+                if wn - an: probs.append("opposites wiki only: " + ", ".join(sorted(wn - an)))
+                if an - wn: probs.append("opposites app only: " + ", ".join(sorted(an - wn)))
+        if probs:
+            stats["species traits"]["differ"] += 1
+            diff("species traits", f"{tr['name']} ({pg}): " + "; ".join(probs))
+for tr in app["speciesTraits"]:
+    if norm(tr["name"] or tr["id"]) not in wiki_trait_names and norm(re.sub(r"^trait_", "", tr["id"])) not in wiki_trait_names:
+        diff("species traits missing on wiki", f"{tr['name']} ({tr['id']}) cost {tr['cost']}")
+
+# ----------------------------------------------------------------------------- RULER (LEADER) TRAITS
+leader_pages = {"Commander_traits": "commander", "Official_traits": "official", "Scientist_traits": "scientist", "Common_leader_traits": "common"}
+wiki_leader = defaultdict(set)
+for pg, cls in leader_pages.items():
+    for rid, cells, heading in rows(page(pg)):
+        if not cells or "Leader trait bg" not in cells[0]:
+            continue
+        for a in icons(cells[0]):
+            if not a.lower().endswith(".png"):
+                wiki_leader[norm(a)].add(cls)
+        wiki_leader[norm(text_only(cells[0]))].add(cls)
+        wiki_leader[norm(re.sub(r"^leader_trait_", "", rid))].add(cls)
+for tr in app["rulerTraits"]:
+    keys = {norm(tr["name"] or ""), norm(re.sub(r"^leader_trait_", "", tr["id"]))}
+    classes = set().union(*[wiki_leader.get(k_, set()) for k_ in keys])
+    stats["ruler traits"]["compared"] += 1
+    if not classes:
+        stats["ruler traits"]["differ"] += 1
+        diff("ruler traits", f"{tr['name']} ({tr['id']}): not found on the 4 leader trait pages")
+        continue
+    want = set(tr["classes"])
+    if "common" not in classes and not want <= classes:
+        stats["ruler traits"]["differ"] += 1
+        diff("ruler traits", f"{tr['name']} ({tr['id']}): app classes {sorted(want)} but wiki pages {sorted(classes)}")
+
+# ----------------------------------------------------------------------------- output
+banners = {p: (re.search(r"verified for the current PC version \(([^)]*)\)", page(p)) or [None, None])[1]
+           for p in ["Origin", "Civics", "Hive_mind_civics", "Machine_intelligence_civics", "Corporate_civics", "Biological_traits",
+                     "Machine_traits", "Commander_traits", "Official_traits", "Scientist_traits", "Common_leader_traits"]}
+print("wiki version banners:", sorted(set(map(str, banners.values()))), "| app game version:", app.get("gameVersion"))
+print("PAGES MISSING/EMPTY:", [p for p in banners if not page(p)] or "none")
+for sec, d in stats.items():
+    print(f"{sec}: compared {d['compared']}, with differences {d['differ']}")
+for sec, lines in report.items():
+    print(f"\n### {sec} ({len(lines)})")
+    for l in lines[:CAP]:
+        print(" -", l[:360])
+    if len(lines) > CAP:
+        print(f"   ... {len(lines) - CAP} more (set CAP=N)")

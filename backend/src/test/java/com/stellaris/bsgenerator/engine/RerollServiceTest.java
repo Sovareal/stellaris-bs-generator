@@ -256,7 +256,7 @@ class RerollServiceTest {
                 false, null);
 
         boolean landedOnShatteredRing = false;
-        for (int attempt = 0; attempt < 150 && !landedOnShatteredRing; attempt++) {
+        for (int attempt = 0; attempt < 800 && !landedOnShatteredRing; attempt++) {
             session.reset(synthetic);
             GeneratedEmpire result;
             try {
@@ -270,7 +270,7 @@ class RerollServiceTest {
                         "Planetscapers must not survive an origin reroll into Shattered Ring");
             }
         }
-        assertTrue(landedOnShatteredRing, "Origin reroll never landed on Shattered Ring in 150 attempts -- test inconclusive");
+        assertTrue(landedOnShatteredRing, "Origin reroll never landed on Shattered Ring in 800 attempts -- test inconclusive");
     }
 
     @Test
