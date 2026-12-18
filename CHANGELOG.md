@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Great Mosaic origin starts with three civic slots instead of two (a third civic roll and reroll slot appears in the civics panel; rerolling the origin adds or drops it)
 - Stellaris 4.6 "Corona Borealis" / Willpower expansion: new civics (Open Stars Sovereignty, Path of the Self, Megacity Architects, Social Concord, Warmongers and their corporate versions) and origins (Great Mosaic, Golden Generation, Lost Makers), plus the Crusader shipset
 - Willpower and the other DLCs known to the game appear in the DLC filter automatically; the list is now read from the game's own DLC files, so future DLCs show up without an app update
 
@@ -19,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DLC filtering now covers species traits and shipsets, understands content that needs any of several DLCs (for example Shared Burden), and no longer loses the Megacorp requirement of several 4.6 civics
 - DLC names in saved settings that differed from the game's names (Machine Age, The Shroud, First Contact) are migrated, so those DLC toggles now filter correctly
 - An unknown DLC or DLC check in the game files can no longer stop the app or silently disable filtering
+- Civics are now checked against the restrictions declared by the other side: Lost Makers can no longer end up with Machine Servitor, Assimilator or Terminator, Megacity Architects and Warmongers exclude the civics the game lists as incompatible, and corporate civics are no longer offered to non-corporate empires
 - Absolute ethics (introduced in 4.6, not selectable at empire creation) are kept out of generation
 
 
