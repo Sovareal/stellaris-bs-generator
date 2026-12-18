@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DLC names in saved settings that differed from the game's names (Machine Age, The Shroud, First Contact) are migrated, so those DLC toggles now filter correctly
 - An unknown DLC or DLC check in the game files can no longer stop the app or silently disable filtering
 - Civics are now checked against the restrictions declared by the other side: Lost Makers can no longer end up with Machine Servitor, Assimilator or Terminator, Megacity Architects and Warmongers exclude the civics the game lists as incompatible, and corporate civics are no longer offered to non-corporate empires
+- Exclusions the game declares as one block listing several civics were only applied for the first entry (Pleasure Seekers now also excludes Shared Burden, Slaver Guilds, Corporate Hedonism and Dystopian Society)
+- Rerolling could duplicate a civic or pair Planetscapers with an origin that forbids it
 - Absolute ethics (introduced in 4.6, not selectable at empire creation) are kept out of generation
 
 
