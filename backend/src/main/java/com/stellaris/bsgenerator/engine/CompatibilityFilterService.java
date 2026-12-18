@@ -45,12 +45,55 @@ public class CompatibilityFilterService {
      */
     public List<Civic> getCompatibleCivics(EmpireState state) {
         var disabled = disabledDlcs();
+        var origin = originOf(state);
+        // the civics are being decided right now: an empty set must not defer civic requirements
+        var civicState = state.withCivicsDecided();
+        var chosen = gameDataManager.getCivics().stream()
+                .filter(c -> state.civics().contains(c.id()))
+                .toList();
         return gameDataManager.getCivics().stream()
                 .filter(Civic::pickableAtStart)
                 .filter(c -> !state.civics().contains(c.id()))
                 .filter(c -> !isDlcDisabled(c.dlcRequirement(), disabled))
-                .filter(c -> evaluator.evaluateBoth(c.potential(), c.possible(), state))
+                .filter(c -> evaluator.evaluateBoth(c.potential(), c.possible(), civicState))
+                .filter(c -> chosen.isEmpty() || keepsChosenCivicsValid(chosen, c, civicState))
+                .filter(c -> origin == null || originAllowsCivic(origin, c, state))
                 .toList();
+    }
+
+    /**
+     * Incompatibilities are often declared on one civic only (Megacity Architects forbids
+     * Environmentalist, Environmentalist says nothing). A candidate must therefore not break the
+     * potential/possible of a civic that is already chosen once the candidate is added.
+     */
+    private boolean keepsChosenCivicsValid(List<Civic> chosen, Civic candidate, EmpireState civicState) {
+        var civics = new java.util.HashSet<>(civicState.civics());
+        civics.add(candidate.id());
+        var withCandidate = civicState.withCivics(civics);
+        for (var existing : chosen) {
+            if (!evaluator.evaluateBoth(existing.potential(), existing.possible(), withCandidate)) return false;
+        }
+        return true;
+    }
+
+    /** The origin already chosen in the state, or null while it is still undecided. */
+    private Origin originOf(EmpireState state) {
+        if (state.origin() == null) return null;
+        return gameDataManager.getOrigins().stream()
+                .filter(o -> o.id().equals(state.origin()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    /**
+     * Restrictions are often declared on the origin side only (Lost Makers forbids three machine
+     * civics, the civics themselves say nothing). Once the origin is known, a candidate civic must
+     * also satisfy the origin's own potential/possible with the civic added.
+     */
+    private boolean originAllowsCivic(Origin origin, Civic candidate, EmpireState state) {
+        var civics = new java.util.HashSet<>(state.civics());
+        civics.add(candidate.id());
+        return evaluator.evaluateBoth(origin.potential(), origin.possible(), state.withCivics(civics));
     }
 
     /**

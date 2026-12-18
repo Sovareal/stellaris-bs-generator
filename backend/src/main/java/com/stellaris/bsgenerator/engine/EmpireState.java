@@ -18,42 +18,54 @@ public record EmpireState(
         Set<String> traits,
         String speciesClass,
         String speciesArchetype,
-        boolean nomadic
+        boolean nomadic,
+        /**
+         * True while the civics themselves are being picked or validated. An empty civics set then means
+         * "none chosen yet", not "undecided", so requirements on civics (e.g. a corporate civic needing
+         * {@code OR = { authority = corporate, civics = galactic_sovereign_megacorp }}) must be evaluated
+         * instead of deferred.
+         */
+        boolean civicsDecided
 ) {
     public static EmpireState empty() {
-        return new EmpireState(Set.of(), null, Set.of(), null, Set.of(), null, null, false);
+        return new EmpireState(Set.of(), null, Set.of(), null, Set.of(), null, null, false, false);
     }
 
     public EmpireState withEthics(Set<String> ethics) {
-        return new EmpireState(ethics, authority, civics, origin, traits, speciesClass, speciesArchetype, nomadic);
+        return new EmpireState(ethics, authority, civics, origin, traits, speciesClass, speciesArchetype, nomadic, civicsDecided);
     }
 
     public EmpireState withAuthority(String authority) {
-        return new EmpireState(ethics, authority, civics, origin, traits, speciesClass, speciesArchetype, nomadic);
+        return new EmpireState(ethics, authority, civics, origin, traits, speciesClass, speciesArchetype, nomadic, civicsDecided);
     }
 
     public EmpireState withCivics(Set<String> civics) {
-        return new EmpireState(ethics, authority, civics, origin, traits, speciesClass, speciesArchetype, nomadic);
+        return new EmpireState(ethics, authority, civics, origin, traits, speciesClass, speciesArchetype, nomadic, civicsDecided);
     }
 
     public EmpireState withOrigin(String origin) {
-        return new EmpireState(ethics, authority, civics, origin, traits, speciesClass, speciesArchetype, nomadic);
+        return new EmpireState(ethics, authority, civics, origin, traits, speciesClass, speciesArchetype, nomadic, civicsDecided);
+    }
+
+    /** Marks the civics category as decided, so an empty civics set is evaluated rather than deferred. */
+    public EmpireState withCivicsDecided() {
+        return new EmpireState(ethics, authority, civics, origin, traits, speciesClass, speciesArchetype, nomadic, true);
     }
 
     public EmpireState withTraits(Set<String> traits) {
-        return new EmpireState(ethics, authority, civics, origin, traits, speciesClass, speciesArchetype, nomadic);
+        return new EmpireState(ethics, authority, civics, origin, traits, speciesClass, speciesArchetype, nomadic, civicsDecided);
     }
 
     public EmpireState withSpeciesClass(String speciesClass) {
-        return new EmpireState(ethics, authority, civics, origin, traits, speciesClass, speciesArchetype, nomadic);
+        return new EmpireState(ethics, authority, civics, origin, traits, speciesClass, speciesArchetype, nomadic, civicsDecided);
     }
 
     public EmpireState withSpeciesArchetype(String speciesArchetype) {
-        return new EmpireState(ethics, authority, civics, origin, traits, speciesClass, speciesArchetype, nomadic);
+        return new EmpireState(ethics, authority, civics, origin, traits, speciesClass, speciesArchetype, nomadic, civicsDecided);
     }
 
     public EmpireState withNomadic(boolean nomadic) {
-        return new EmpireState(ethics, authority, civics, origin, traits, speciesClass, speciesArchetype, nomadic);
+        return new EmpireState(ethics, authority, civics, origin, traits, speciesClass, speciesArchetype, nomadic, civicsDecided);
     }
 
     /**
@@ -83,7 +95,7 @@ public record EmpireState(
         return switch (category) {
             case ETHICS -> !ethics.isEmpty();
             case AUTHORITY -> authority != null;
-            case CIVICS -> !civics.isEmpty();
+            case CIVICS -> civicsDecided || !civics.isEmpty();
             case ORIGIN -> origin != null;
             case TRAITS -> !traits.isEmpty();
             case SPECIES_CLASS -> speciesClass != null;
