@@ -199,6 +199,63 @@ class TokenizerTest {
         assertEquals("civic_default_random_weight", tokens.get(5).value());
     }
 
+    @Test
+    void scriptValueWithVariableParameterIsOneIdentifier() {
+        // Stellaris 4.6: value:name|KEY|@variable| (variable as script value argument)
+        var tokens = Tokenizer.tokenize("mult = value:species_on_planet_capped|MAX|@open_stars_cap|\nfix_key = x");
+        assertTypes(tokens, IDENTIFIER, EQUALS, IDENTIFIER, IDENTIFIER, EQUALS, IDENTIFIER, EOF);
+        assertEquals("value:species_on_planet_capped|MAX|@open_stars_cap|", tokens.get(2).value());
+        assertEquals("fix_key", tokens.get(3).value());
+    }
+
+    @Test
+    void scriptValueWithSeveralParameters() {
+        var tokens = Tokenizer.tokenize("add = value:c|RESOURCE|food|COST|1|SCALING|@fauna_cost_scaling|");
+        assertTypes(tokens, IDENTIFIER, EQUALS, IDENTIFIER, EOF);
+    }
+
+    @Test
+    void variableNameDoesNotSwallowPipe() {
+        var tokens = Tokenizer.tokenize("x = @name|");
+        assertEquals(VARIABLE_REF, tokens.get(2).type());
+        assertEquals("name", tokens.get(2).value());
+    }
+
+    @Test
+    void atAfterPipeOnlyInsideIdentifier() {
+        // a standalone variable reference or definition next to other tokens is unchanged
+        assertTypes(Tokenizer.tokenize("a = @v b = @w"),
+                IDENTIFIER, EQUALS, VARIABLE_REF, IDENTIFIER, EQUALS, VARIABLE_REF, EOF);
+        assertTypes(Tokenizer.tokenize("@v = 1 a = @v"),
+                VARIABLE_DEF, NUMBER, IDENTIFIER, EQUALS, VARIABLE_REF, EOF);
+    }
+
+    @Test
+    void unknownCharactersDoNotThrow() {
+        // New characters in game script (phases 81, 82, 91 were single characters) must not stop the app
+        for (String sample : List.of("a = $PARAM$", "a = x,y", "a = [root.b]", "a = 5%", "a = (1+2)*3;", "key~ = ^x&y")) {
+            var tokens = assertDoesNotThrow(() -> Tokenizer.tokenize(sample), sample);
+            assertEquals(EOF, tokens.getLast().type(), sample);
+        }
+    }
+
+    @Test
+    void structuralCharactersStillEndIdentifiers() {
+        assertTypes(Tokenizer.tokenize("a={b=c}"),
+                IDENTIFIER, EQUALS, OPEN_BRACE, IDENTIFIER, EQUALS, IDENTIFIER, CLOSE_BRACE, EOF);
+        assertTypes(Tokenizer.tokenize("a>=1 b!=2"),
+                IDENTIFIER, COMPARISON, NUMBER, IDENTIFIER, COMPARISON, NUMBER, EOF);
+        assertTypes(Tokenizer.tokenize("a = \"s\" # c\nb = c"),
+                IDENTIFIER, EQUALS, STRING, IDENTIFIER, EQUALS, IDENTIFIER, EOF);
+    }
+
+    @Test
+    void numbersAndPreviouslyAcceptedIdentifiersUnchanged() {
+        assertTypes(Tokenizer.tokenize("a = -1.5 b = 10 c = ruler? d = a|b e = x:y/z'w"),
+                IDENTIFIER, EQUALS, NUMBER, IDENTIFIER, EQUALS, NUMBER, IDENTIFIER, EQUALS, IDENTIFIER,
+                IDENTIFIER, EQUALS, IDENTIFIER, IDENTIFIER, EQUALS, IDENTIFIER, EOF);
+    }
+
     private void assertTypes(List<Token> tokens, TokenType... expected) {
         assertEquals(expected.length, tokens.size(),
                 "Token count mismatch. Got: " + tokens.stream().map(Token::type).toList());

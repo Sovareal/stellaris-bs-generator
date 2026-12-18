@@ -111,6 +111,20 @@ class ClausewitzParserTest {
     }
 
     @Test
+    void scriptValueWithVariableParameterParsesWithoutResolvingVariable() {
+        var root = parse("""
+                triggered_planet_modifier = {
+                    pop_happiness = 0.1
+                    mult = value:species_on_planet_capped|MAX|@open_stars_cap|
+                    should_mult_desc = no
+                }
+                """);
+        var block = root.child("triggered_planet_modifier").orElseThrow();
+        assertEquals("value:species_on_planet_capped|MAX|@open_stars_cap|", block.childValue("mult").orElseThrow());
+        assertEquals("no", block.childValue("should_mult_desc").orElseThrow());
+    }
+
+    @Test
     void comparisonOperator() {
         var root = parse("count > 0");
         assertEquals("> 0", root.childValue("count").orElseThrow());

@@ -86,7 +86,7 @@ class DirectoryLoaderTest {
     @Test
     void reportingLoadCollectsFailuresAndKeepsGoodFiles() throws IOException {
         Files.writeString(tempDir.resolve("00_good.txt"), "entity_a = { cost = 1 }\n", StandardCharsets.UTF_8);
-        Files.writeString(tempDir.resolve("01_bad.txt"), "entity_b = { cost = $ }\n", StandardCharsets.UTF_8);
+        Files.writeString(tempDir.resolve("01_bad.txt"), "entity_b = { cost = @undefined_variable }\n", StandardCharsets.UTF_8);
 
         var result = DirectoryLoader.loadDirectoryReporting(tempDir, new HashMap<>());
 
@@ -98,7 +98,7 @@ class DirectoryLoaderTest {
 
     @Test
     void strictLoadThrowsOnUnparseableFile() throws IOException {
-        Files.writeString(tempDir.resolve("01_bad.txt"), "entity_b = { cost = $ }\n", StandardCharsets.UTF_8);
+        Files.writeString(tempDir.resolve("01_bad.txt"), "entity_b = { cost = @undefined_variable }\n", StandardCharsets.UTF_8);
 
         var e = assertThrows(IOException.class,
                 () -> DirectoryLoader.loadDirectoryStrict(tempDir, new HashMap<>()));

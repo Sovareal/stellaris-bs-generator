@@ -86,7 +86,7 @@ public final class Tokenizer {
         int startCol = column;
         advance(); // skip @
         var sb = new StringBuilder();
-        while (pos < input.length() && isIdentPart(peek())) {
+        while (pos < input.length() && isVariableNamePart(peek())) {
             sb.append(peek());
             advance();
         }
@@ -138,11 +138,19 @@ public final class Tokenizer {
         int startLine = line;
         int startCol = column;
         var sb = new StringBuilder();
-        while (pos < input.length() && isIdentPart(peek())) {
+        while (pos < input.length() && (isIdentPart(peek()) || isPipeVariable(sb))) {
             sb.append(peek());
             advance();
         }
         return new Token(TokenType.IDENTIFIER, sb.toString(), startLine, startCol);
+    }
+
+    /**
+     * Script values take parameters as {@code value:name|KEY|@some_variable|}. The generator never
+     * evaluates them, so the '@' directly after a '|' stays inside the identifier as raw text.
+     */
+    private boolean isPipeVariable(StringBuilder sb) {
+        return peek() == '@' && !sb.isEmpty() && sb.charAt(sb.length() - 1) == '|';
     }
 
     private Token readComparison() {
@@ -205,11 +213,31 @@ public final class Tokenizer {
         return c >= '0' && c <= '9';
     }
 
+    /**
+     * Characters that always end an identifier. Everything else that is not whitespace is part of one,
+     * so a new character in game script (phases 81, 82, 91 were each a single new character) cannot
+     * stop the app. '@' is structural (variable start); it only continues an identifier right after
+     * '|' (see {@link #readIdentifier()}).
+     */
+    private static boolean isStructural(char c) {
+        return c == '{' || c == '}' || c == '=' || c == '"' || c == '#'
+                || c == '<' || c == '>' || c == '!' || c == '@';
+    }
+
+    /**
+     * Variable names keep the identifier characters they always had (dynamic keys such as
+     * {@code @from.planet} exist) except '|', which separates script value parameters and must not
+     * be swallowed into the name.
+     */
+    private static boolean isVariableNamePart(char c) {
+        return c != '|' && isIdentPart(c);
+    }
+
     private static boolean isIdentStart(char c) {
-        return Character.isLetter(c) || c == '_';
+        return !Character.isWhitespace(c) && !isStructural(c) && !isDigitChar(c);
     }
 
     private static boolean isIdentPart(char c) {
-        return Character.isLetterOrDigit(c) || c == '_' || c == '-' || c == '.' || c == ':' || c == '|' || c == '\'' || c == '/' || c == '?';
+        return !Character.isWhitespace(c) && !isStructural(c);
     }
 }

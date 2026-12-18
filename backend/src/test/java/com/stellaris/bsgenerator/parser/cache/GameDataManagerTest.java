@@ -132,7 +132,7 @@ class GameDataManagerTest {
         Files.writeString(game.resolve("launcher-settings.json"),
                 "{\"version\":\"Test v1 (abcd)\",\"rawVersion\":\"v1\"}");
         Files.writeString(game.resolve("common/governments/authorities/00_authorities.txt"),
-                "auth_x = { possible = { a = $ } }\n");
+                "auth_x = { possible = { a = @undefined_variable } }\n");
 
         var props = new ParserProperties(game.toString(), tempDir.resolve("cache").toString());
         var settingsService = new SettingsService(props);
