@@ -58,6 +58,10 @@ class WikiExclusionPairsStressTest {
         var filter = new CompatibilityFilterService(data, evaluator, settings);
         generator = new EmpireGeneratorService(filter, evaluator);
         rerollService = new RerollService(filter, evaluator, generator);
+        // Deterministic by default so a failure reproduces; WIKI_STRESS_SEED=<n> explores other samples
+        long seed = Long.parseLong(System.getenv().getOrDefault("WIKI_STRESS_SEED", "20261219"));
+        generator.seed(seed);
+        rerollService.seed(seed + 1);
         try (InputStream in = WikiExclusionPairsStressTest.class.getResourceAsStream("/wiki/exclusion_pairs.json")) {
             List<List<String>> pairs = mapper.readValue(in, new tools.jackson.core.type.TypeReference<List<List<String>>>() {});
             for (var p : pairs) {
@@ -68,20 +72,13 @@ class WikiExclusionPairsStressTest {
     }
 
     /**
-     * Wiki says "cannot be combined", the 4.6.2 game files say otherwise (cross-check 2026-12-18). The game files stay
-     * the authority; revisit when the wiki or the game changes. Report these to the user, do not silently pick a side.
-     * <ul>
-     *   <li>Hyper Lubrication Basin vs Rogue Servitor: the civic even has a servitor-specific effect variant.</li>
-     *   <li>Forever Cruise vs Rogue Servitor: the servitor civic has a forever_cruise-specific name variant.</li>
-     *   <li>Scorched World Heralds vs Teachers of the Shroud: neither side declares it in the game files.</li>
-     *   <li>Chosen vs Death Cult: neither civic declares it in the game files (wiki lists it on both rows).</li>
-     * </ul>
+     * Pairs where the wiki says "cannot be combined" but the game files and the game itself disagree. The list is
+     * empty after the 2026-12-19 in-game verification (see scripts/wiki-crosscheck/known_differences.json, key
+     * "ignored_pairs", which compare.py also uses when it emits the pairs file): Rogue Servitor renames Hyper Lubrication
+     * Basin to Mutagenic Spas and, with Forever Cruise, becomes Hospitality Servitor (display swaps, both combinations
+     * exist); Scorched World Heralds + Teachers of the Shroud and Chosen + Death Cult are possible in game.
      */
-    private static final Set<String> WIKI_VS_GAME_CONFLICTS = Set.of(
-            "[civic_machine_servitor, civic_machine_toxic_baths]",
-            "[civic_machine_servitor, origin_forever_cruise]",
-            "[civic_scorched_earth, origin_shroudwalker_apprentice]",
-            "[civic_chosen, civic_death_cult]");
+    private static final Set<String> WIKI_VS_GAME_CONFLICTS = Set.of();
 
     private static void collect(GeneratedEmpire e, String how, Map<String, Integer> violations) {
         var ids = new ArrayList<String>();

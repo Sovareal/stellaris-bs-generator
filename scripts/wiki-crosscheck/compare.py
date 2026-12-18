@@ -20,6 +20,8 @@ import sys
 from collections import defaultdict
 
 W = sys.argv[1]
+KNOWN = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "known_differences.json"), encoding="utf-8"))
+IGNORED_PAIRS = {tuple(sorted(k.split("|"))) for k in KNOWN.get("ignored_pairs", {})}
 CAP = int(os.environ.get("CAP", "40"))
 app = json.load(open(os.path.join(W, "app_dump.json"), encoding="utf-8"))
 ICON = re.compile(r"\u27e6([^\u27e7]*)\u27e7")
@@ -375,20 +377,25 @@ for (kind, k), we in wiki.items():
         for oe in by_key_app.get(other, []):
             for a in ae.ids:
                 for b in oe.ids:
-                    if a != b:
+                    if a != b and tuple(sorted((a, b))) not in IGNORED_PAIRS:
                         pairs.add(tuple(sorted((a, b))))
 json.dump(sorted(pairs), open(os.path.join(W, "wiki_pairs.json"), "w", encoding="utf-8"))
 print("wiki exclusion pairs emitted:", len(pairs))
 
 # ----------------------------------------------------------------------------- SPECIES TRAITS
-by_name_t = {}
+traits_by_name = defaultdict(list)
 for tr in app["speciesTraits"]:
-    by_name_t[norm(tr["name"] or tr["id"])] = tr
-    by_name_t.setdefault(norm(re.sub(r"^trait_", "", tr["id"])), tr)
-id_to_trait = {tr["id"]: tr for tr in app["speciesTraits"]}
-wiki_trait_names = set()
+    traits_by_name[norm(tr["name"] or tr["id"])].append(tr)
+    traits_by_name[norm(re.sub(r"^trait_", "", tr["id"]))].append(tr)
+randomized_of = {t["id"]: t["randomized"] for t in app["speciesTraits"]}
+PAGE_ARCH = {"Biological_traits": {"BIOLOGICAL", "LITHOID"}, "Machine_traits": {"ROBOT", "MACHINE"}}
 NUM = re.compile(r"^[+\u2212-]?\d+$")
-for pg in ("Biological_traits", "Machine_traits"):
+wiki_trait_names = set()
+OPP = []   # for the verification list: (page, trait name, id, wiki-only, app-only)
+wiki_opp_names = defaultdict(set)   # (page, trait id) -> set of opposite trait ids as the wiki lists them
+page_rows = {}
+for pg in PAGE_ARCH:
+    page_rows[pg] = []
     for rid, cells, heading in rows(page(pg)):
         if len(cells) < 4:
             continue
@@ -396,9 +403,49 @@ for pg in ("Biological_traits", "Machine_traits"):
         if not nm or len(nm) > 60:
             continue
         wiki_trait_names.update((norm(nm), norm(rid)))
-        tr = by_name_t.get(norm(nm)) or by_name_t.get(norm(rid))
-        if not tr:
+        cands = traits_by_name.get(norm(nm)) or traits_by_name.get(norm(rid)) or []
+        fit = [t for t in cands if set(t["archetypes"]) & PAGE_ARCH[pg]] or []
+        if not fit:
             continue
+        tr = fit[0]
+        res = set()
+        for c in cells[1:4]:
+            if text_only(c) == "" and icons(c):
+                hits = set()
+                for a in icons(c):
+                    keys = {norm(a), norm(re.sub(r"^trait[ _]", "", a.lower()))}
+                    for t2 in [t for k in keys for t in traits_by_name.get(k, [])]:
+                        if set(t2["archetypes"]) & PAGE_ARCH[pg]:
+                            hits.add(t2["id"])
+                if hits:
+                    res = hits
+                    break
+        page_rows[pg].append((tr, cells, res))
+        wiki_opp_names[(pg, tr["id"])] |= res
+
+for pg, lst in page_rows.items():
+    arch = PAGE_ARCH[pg]
+    app_ids = {t["id"] for t in app["speciesTraits"] if set(t["archetypes"]) & arch}
+    # symmetric closure on both sides (the game blocks a pair when either trait lists the other)
+    appopp = defaultdict(set)
+    for t in app["speciesTraits"]:
+        if t["id"] in app_ids:
+            for o in t["opposites"]:
+                if o in app_ids:
+                    appopp[t["id"]].add(o)
+                    appopp[o].add(t["id"])
+    wikiopp = defaultdict(set)
+    for (p2, tid), res in wiki_opp_names.items():
+        if p2 == pg:
+            for o in res:
+                wikiopp[tid].add(o)
+                wikiopp[o].add(tid)
+    nm = {t["id"]: (t["name"] or t["id"]) for t in app["speciesTraits"]}
+    done = set()
+    for tr, cells, res in lst:
+        if tr["id"] in done:
+            continue
+        done.add(tr["id"])
         stats["species traits"]["compared"] += 1
         probs = []
         cost = next((c for c in cells[1:] if NUM.match(c)), None)
@@ -406,28 +453,27 @@ for pg in ("Biological_traits", "Machine_traits"):
             wc = int(cost.replace("\u2212", "-").replace("+", ""))
             if wc != tr["cost"]:
                 probs.append(f"cost wiki {wc} vs app {tr['cost']}")
-        wopp = set()
-        for c in cells[1:4]:
-            if text_only(c) == "" and icons(c):
-                res = {by_name_t[norm(a)]["id"] for a in icons(c) if norm(a) in by_name_t}
-                if res:
-                    wopp = res
-                    break
-        aopp = {o for o in tr["opposites"] if o in id_to_trait}
-        if wopp and wopp != aopp:
-            nm_of = lambda s: ", ".join(sorted(id_to_trait[i]["name"] or i for i in s))
-            # same-named traits (duplicates in the game data) are not a difference
-            wn = {id_to_trait[i]["name"] for i in wopp}
-            an = {id_to_trait[i]["name"] for i in aopp}
-            if wn != an:
-                if wn - an: probs.append("opposites wiki only: " + ", ".join(sorted(wn - an)))
-                if an - wn: probs.append("opposites app only: " + ", ".join(sorted(an - wn)))
+        w, a_ = wikiopp.get(tr["id"], set()), appopp.get(tr["id"], set())
+        # traits that are never rolled (randomized = no, e.g. Invasive Species with 53 opposites) are not comparable noise;
+        # same-named lithoid/biological variants count as one trait
+        a_ = {x for x in a_ if randomized_of.get(x, True)}
+        wn, an = {nm[x] for x in w}, {nm[x] for x in a_}
+        wn.discard(tr["name"]); an.discard(tr["name"])
+        if wn != an and w:
+            wo, ao = sorted(wn - an), sorted(an - wn)
+            if wo: probs.append("opposites wiki only: " + ", ".join(wo))
+            if ao: probs.append("opposites app only: " + ", ".join(ao))
+            OPP.append((pg, tr["name"], tr["id"], wo, ao))
         if probs:
             stats["species traits"]["differ"] += 1
             diff("species traits", f"{tr['name']} ({pg}): " + "; ".join(probs))
 for tr in app["speciesTraits"]:
     if norm(tr["name"] or tr["id"]) not in wiki_trait_names and norm(re.sub(r"^trait_", "", tr["id"])) not in wiki_trait_names:
         diff("species traits missing on wiki", f"{tr['name']} ({tr['id']}) cost {tr['cost']}")
+with open(os.path.join(W, "trait_opposites_for_verification.md"), "w", encoding="utf-8") as f:
+    f.write("# Trait opposites: wiki vs app (both sides symmetrised)\n\n| Page | Trait | id | Wiki says also opposite | App says also opposite |\n|---|---|---|---|---|\n")
+    for pg, n, i, wo, ao in sorted(OPP):
+        f.write(f"| {pg.replace('_traits','')} | {n} | {i} | {', '.join(wo) or '-'} | {', '.join(ao) or '-'} |\n")
 
 # ----------------------------------------------------------------------------- RULER (LEADER) TRAITS
 leader_pages = {"Commander_traits": "commander", "Official_traits": "official", "Scientist_traits": "scientist", "Common_leader_traits": "common"}
@@ -468,3 +514,9 @@ for sec, lines in report.items():
         print(" -", l[:360])
     if len(lines) > CAP:
         print(f"   ... {len(lines) - CAP} more (set CAP=N)")
+
+if os.environ.get("COMPARE_JSON"):
+    json.dump({"banners": banners, "appVersion": app.get("gameVersion"),
+               "stats": {k: dict(v) for k, v in stats.items()},
+               "items": [{"section": sec, "line": l} for sec, lines in report.items() for l in lines]},
+              open(os.environ["COMPARE_JSON"], "w", encoding="utf-8"), ensure_ascii=False)

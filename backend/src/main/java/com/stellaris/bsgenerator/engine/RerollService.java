@@ -23,7 +23,12 @@ public class RerollService {
     private final RequirementEvaluator evaluator;
     private final EmpireGeneratorService generatorService;
 
-    private final Random random = new Random();
+    private Random random = new Random();
+
+    /** Makes rerolls reproducible (tests, bug reports). Production uses an unseeded random. */
+    void seed(long seed) {
+        this.random = new Random(seed);
+    }
 
     /**
      * Reroll a specific category, returning an updated empire.

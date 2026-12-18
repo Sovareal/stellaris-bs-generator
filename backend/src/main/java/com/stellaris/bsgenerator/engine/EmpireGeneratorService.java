@@ -65,7 +65,12 @@ public class EmpireGeneratorService {
     private final CompatibilityFilterService filterService;
     private final RequirementEvaluator evaluator;
 
-    private final Random random = new Random();
+    private Random random = new Random();
+
+    /** Makes generation reproducible (tests, bug reports). Production uses an unseeded random. */
+    void seed(long seed) {
+        this.random = new Random(seed);
+    }
 
     /**
      * Generate a complete random empire.
