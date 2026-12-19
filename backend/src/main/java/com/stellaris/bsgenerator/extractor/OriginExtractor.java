@@ -18,6 +18,12 @@ import java.util.Objects;
 @Service
 public class OriginExtractor {
 
+    /** Origins a player never picks at empire creation: outcomes of the Legendary Leader story. */
+    static final java.util.Set<String> STORY_ONLY_ORIGINS = java.util.Set.of(
+            "origin_legendary_leader_death",
+            "origin_legendary_leader_imperial",
+            "origin_legendary_leader_dictatorial");
+
     public List<Origin> extract(ClausewitzNode root) {
         return extract(root, DlcCatalog.fallback());
     }
@@ -47,13 +53,18 @@ public class OriginExtractor {
                 continue;
             }
 
-            // Filter zero-weight origins (event-spawned variants, not in random pool)
+            // random_weight only steers the game's AI/random-empire generation; a base of 0 does NOT make an
+            // origin unselectable (Payback, Scion, Overtuned and others are weight 0 but player-selectable).
+            // Only the story outcome variants of Legendary Leader are kept out of the pool.
             int randomWeight = node.child("random_weight")
                     .map(rw -> rw.childInt("base", 1))
                     .orElse(1);
-            if (randomWeight == 0) {
-                log.debug("Skipping zero-weight origin: {}", id);
+            if (STORY_ONLY_ORIGINS.contains(id)) {
+                log.debug("Skipping story-only origin: {}", id);
                 continue;
+            }
+            if (randomWeight == 0) {
+                log.debug("Including zero-weight but selectable origin: {}", id);
             }
 
             RequirementBlock potential = node.child("potential")

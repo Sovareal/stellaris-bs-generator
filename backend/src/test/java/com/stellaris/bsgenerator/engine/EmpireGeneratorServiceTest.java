@@ -249,10 +249,12 @@ class EmpireGeneratorServiceTest {
      * Run manually to test chance of empire generation.
      * Enable by removing @Disabled.
      */
-    @Disabled("Diagnostic report — run manually to investigate origin distribution")
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "ORIGIN_REPORT", matches = "1")
     @Test
     void originDistributionReport() {
-        int total = 10000;
+        // ORIGIN_REPORT=1 ORIGIN_REPORT_N=100000 ./gradlew :backend:test --tests "*originDistributionReport"
+        int total = Integer.parseInt(System.getenv().getOrDefault("ORIGIN_REPORT_N", "10000"));
+        generator.seed(Long.parseLong(System.getenv().getOrDefault("ORIGIN_REPORT_SEED", "20261219")));
         Map<String, Integer> counts = new LinkedHashMap<>();
 
         for (int i = 0; i < total; i++) {

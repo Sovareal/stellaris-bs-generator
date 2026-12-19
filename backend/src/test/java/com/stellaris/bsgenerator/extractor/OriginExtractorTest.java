@@ -107,6 +107,20 @@ class OriginExtractorTest {
     }
 
     @Test
+    void selectableOriginsWithZeroRandomWeightAreIncludedAndStoryVariantsAreNot() {
+        // random_weight base = 0 only steers the game's AI; the player can pick these (wiki cross-check 2026-12-18)
+        var ids = origins.stream().map(Origin::id).collect(java.util.stream.Collectors.toSet());
+        for (String id : java.util.List.of("origin_shroud_forged", "origin_primal_calling", "origin_payback",
+                "origin_broken_shackles", "origin_overtuned", "origin_star_slingshot", "origin_imperial_vassal", "origin_scion")) {
+            assertTrue(ids.contains(id), id + " must be generated");
+        }
+        for (String id : java.util.List.of("origin_legendary_leader_death", "origin_legendary_leader_imperial",
+                "origin_legendary_leader_dictatorial")) {
+            assertFalse(ids.contains(id), id + " is a story outcome, not a starting origin");
+        }
+    }
+
+    @Test
     void toxicKnightsHasNomadicNameSwap() {
         // 4.6 added swap_type = { name = "origin_toxic_knights_nomadic" trigger = { is_nomadic = yes } }
         // (4.5 had no swap_type block for this origin)

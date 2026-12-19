@@ -386,7 +386,8 @@ public class EmpireGeneratorService {
             "origin_cybernetic_creed",    6, // spiritualist-only + heavy civic exclusions (3x not enough)
             "origin_legendary_leader",    6, // auth_dictatorial-only in small pool (4x not enough)
             "origin_hegemon",             2, // no positive requirements, excluded from xenophobe+egalitarian
-            "origin_synthetic_fertility", 2  // no positive requirements, excluded from spiritualist+many civics
+            "origin_synthetic_fertility", 2, // no positive requirements, excluded from spiritualist+many civics
+            "origin_broken_shackles",     3  // heavy ethic/civic exclusions, not nomadic (measured 0.5% at weight 1)
     );
 
     /**
@@ -401,7 +402,9 @@ public class EmpireGeneratorService {
             "origin_post_apocalyptic_machines",
             "origin_arc_welders",
             "origin_progenitor_hive",
-            "origin_tree_of_life"
+            "origin_tree_of_life",
+            "origin_shroud_forged",   // machine intelligence only (4.6)
+            "origin_lost_makers"      // machine intelligence + gestalt consciousness only (Willpower)
     );
 
     Origin pickOrigin(EmpireState state) {
