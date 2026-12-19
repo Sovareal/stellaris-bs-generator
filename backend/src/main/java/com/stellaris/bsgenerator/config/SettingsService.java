@@ -46,10 +46,18 @@ public class SettingsService {
             if (settings.gamePath() == null || settings.gamePath().isBlank()) {
                 return new Settings(resolveGamePath(""));
             }
-            return settings;
+            return withCanonicalDlcNames(settings);
         } catch (Exception e) {
             throw new SettingsCorruptedException("Settings file exists but cannot be parsed", e);
         }
+    }
+
+    /** Earlier versions stored DLC names that differ from the game's; keep the user's choices across the rename. */
+    private static Settings withCanonicalDlcNames(Settings settings) {
+        if (settings.disabledDlcs() == null || settings.disabledDlcs().isEmpty()) return settings;
+        var names = new java.util.LinkedHashSet<String>();
+        settings.disabledDlcs().forEach(n -> names.add(DlcRegistry.canonicalName(n)));
+        return new Settings(settings.gamePath(), names);
     }
 
     /** Returns {@code configured} if non-blank, otherwise auto-detects the Stellaris install path. */

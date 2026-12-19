@@ -2,108 +2,112 @@ package com.stellaris.bsgenerator.config;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
- * Registry of known Stellaris DLC identifiers.
+ * Last-resort DLC knowledge, used only when the game's own DLC data cannot be read
+ * (see {@link com.stellaris.bsgenerator.dlc.DlcCatalog}, which derives everything from
+ * {@code dlc/*}{@code /*.dlc} and {@code common/scripted_triggers} and is the normal source).
  * <p>
- * Two types of DLC flags appear in game files:
- * <ul>
- *   <li>{@code host_has_dlc = "DLC Name"} - used in civics and origins playable/potential blocks</li>
- *   <li>{@code has_xxx_dlc = yes} - used in species classes and newer content</li>
- * </ul>
- * Both are normalised to a canonical DLC name for consistent settings storage.
+ * DLC names are exactly the strings the game uses in {@code host_has_dlc = "..."}, which are the
+ * {@code name} fields of the {@code .dlc} files.
  */
 public final class DlcRegistry {
 
     public record DlcInfo(String name, String category) {}
 
-    /** Ordered list of all known DLCs shown in the settings UI. */
-    public static final List<DlcInfo> ALL_DLCS = List.of(
-            // Expansions
-            new DlcInfo("Utopia",            "Expansion"),
-            new DlcInfo("Apocalypse",        "Expansion"),
-            new DlcInfo("Megacorp",          "Expansion"),
-            new DlcInfo("Federations",       "Expansion"),
-            new DlcInfo("Overlord",          "Expansion"),
-            new DlcInfo("Galactic Paragons", "Expansion"),
-            new DlcInfo("Nomads",            "Expansion"),
-            // Story Packs
-            new DlcInfo("Synthetic Dawn Story Pack", "Story Pack"),
-            new DlcInfo("First Contact",             "Story Pack"),
-            new DlcInfo("Astral Planes",             "Story Pack"),
-            new DlcInfo("Grand Archive",             "Story Pack"),
-            new DlcInfo("Machine Age",               "Story Pack"),
-            new DlcInfo("The Shroud",                "Story Pack"),
-            new DlcInfo("Cosmic Storms",             "Story Pack"),
-            // Species Packs
-            new DlcInfo("Humanoids Species Pack",  "Species Pack"),
-            new DlcInfo("Plantoids Species Pack",  "Species Pack"),
-            new DlcInfo("Lithoids Species Pack",   "Species Pack"),
-            new DlcInfo("Necroids Species Pack",   "Species Pack"),
-            new DlcInfo("Aquatics Species Pack",   "Species Pack"),
-            new DlcInfo("Toxoids Species Pack",    "Species Pack"),
-            new DlcInfo("Infernals Species Pack",  "Species Pack"),
-            new DlcInfo("BioGenesis",              "Species Pack")
-    );
+    public static final String EXPANSION = "Expansion";
+    public static final String STORY_PACK = "Story Pack";
+    public static final String SPECIES_PACK = "Species Pack";
+    public static final String CONTENT_PACK = "Content Pack";
+    public static final String OTHER = "Other";
 
-    /** All canonical DLC names as a set for fast lookups. */
-    public static final Set<String> ALL_DLC_NAMES = ALL_DLCS.stream()
-            .map(DlcInfo::name)
-            .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    /** Category order in the settings UI. */
+    public static final List<String> CATEGORY_ORDER = List.of(EXPANSION, STORY_PACK, SPECIES_PACK, CONTENT_PACK, OTHER);
 
-    /**
-     * Maps {@code host_has_dlc = "..."} strings to canonical DLC names.
-     * Some strings match exactly; others differ in casing or wording.
-     */
-    private static final Map<String, String> HOST_DLC_MAP = Map.ofEntries(
-            Map.entry("Utopia",                    "Utopia"),
-            Map.entry("Apocalypse",                "Apocalypse"),
-            Map.entry("Megacorp",                  "Megacorp"),
-            Map.entry("Federations",               "Federations"),
-            Map.entry("Overlord",                  "Overlord"),
-            Map.entry("Galactic Paragons",         "Galactic Paragons"),
-            Map.entry("Synthetic Dawn Story Pack", "Synthetic Dawn Story Pack"),
-            Map.entry("Humanoids Species Pack",    "Humanoids Species Pack"),
-            Map.entry("Plantoids Species Pack",    "Plantoids Species Pack"),
-            Map.entry("Lithoids Species Pack",     "Lithoids Species Pack"),
-            Map.entry("Necroids Species Pack",     "Necroids Species Pack"),
-            Map.entry("Infernals Species Pack",    "Infernals Species Pack")
-    );
-
-    /**
-     * Maps {@code has_xxx_dlc = yes} / {@code has_xxx = yes} trigger names
-     * to canonical DLC names.
-     */
-    private static final Map<String, String> TRIGGER_MAP = Map.ofEntries(
-            Map.entry("has_aquatics",          "Aquatics Species Pack"),
-            Map.entry("has_lithoids",          "Lithoids Species Pack"),
-            Map.entry("has_necroids",          "Necroids Species Pack"),
-            Map.entry("has_toxoids",           "Toxoids Species Pack"),
-            Map.entry("has_infernals",         "Infernals Species Pack"),
-            Map.entry("has_biogenesis_dlc",    "BioGenesis"),
-            Map.entry("has_shroud_dlc",        "The Shroud"),
-            Map.entry("has_machine_age_dlc",   "Machine Age"),
-            Map.entry("has_first_contact_dlc", "First Contact"),
-            Map.entry("has_astral_planes_dlc", "Astral Planes"),
-            Map.entry("has_grand_archive_dlc", "Grand Archive"),
-            Map.entry("has_overlord_dlc",      "Overlord"),
-            Map.entry("has_paragon_dlc",       "Galactic Paragons"),
-            Map.entry("has_synthetic_dawn",    "Synthetic Dawn Story Pack"),
-            Map.entry("has_cosmic_storms_dlc", "Cosmic Storms"),
-            Map.entry("has_nomads_dlc",        "Nomads")
-    );
-
-    /** Resolve a {@code host_has_dlc} string to a canonical DLC name. Returns null if unknown. */
-    public static String fromHostDlc(String hostDlc) {
-        if (hostDlc == null) return null;
-        return HOST_DLC_MAP.get(hostDlc);
+    /** Maps the {@code category} of a {@code .dlc} file to the label shown in settings. */
+    public static String categoryLabel(String dlcCategory) {
+        if (dlcCategory == null) return OTHER;
+        return switch (dlcCategory.trim().toLowerCase()) {
+            case "expansion" -> EXPANSION;
+            case "story_pack" -> STORY_PACK;
+            case "species_pack" -> SPECIES_PACK;
+            case "content_pack" -> CONTENT_PACK;
+            default -> OTHER;
+        };
     }
 
-    /** Resolve a {@code has_xxx_dlc} trigger key to a canonical DLC name. Returns null if not a DLC trigger. */
-    public static String fromTrigger(String trigger) {
-        if (trigger == null) return null;
-        return TRIGGER_MAP.get(trigger);
+    /** Known DLCs as of Stellaris 4.6 (fallback only). */
+    public static final List<DlcInfo> FALLBACK_DLCS = List.of(
+            new DlcInfo("Utopia", EXPANSION),
+            new DlcInfo("Apocalypse", EXPANSION),
+            new DlcInfo("Megacorp", EXPANSION),
+            new DlcInfo("Federations", EXPANSION),
+            new DlcInfo("Nemesis", EXPANSION),
+            new DlcInfo("Overlord", EXPANSION),
+            new DlcInfo("Galactic Paragons", EXPANSION),
+            new DlcInfo("Astral Planes", EXPANSION),
+            new DlcInfo("The Machine Age", EXPANSION),
+            new DlcInfo("Cosmic Storms", EXPANSION),
+            new DlcInfo("BioGenesis", EXPANSION),
+            new DlcInfo("Shadows of the Shroud", EXPANSION),
+            new DlcInfo("Nomads", EXPANSION),
+            new DlcInfo("Willpower", EXPANSION),
+            new DlcInfo("Leviathans Story Pack", STORY_PACK),
+            new DlcInfo("Synthetic Dawn Story Pack", STORY_PACK),
+            new DlcInfo("Distant Stars Story Pack", STORY_PACK),
+            new DlcInfo("Ancient Relics Story Pack", STORY_PACK),
+            new DlcInfo("First Contact Story Pack", STORY_PACK),
+            new DlcInfo("Grand Archive", STORY_PACK),
+            new DlcInfo("Plantoids Species Pack", SPECIES_PACK),
+            new DlcInfo("Humanoids Species Pack", SPECIES_PACK),
+            new DlcInfo("Lithoids Species Pack", SPECIES_PACK),
+            new DlcInfo("Necroids Species Pack", SPECIES_PACK),
+            new DlcInfo("Aquatics Species Pack", SPECIES_PACK),
+            new DlcInfo("Toxoids Species Pack", SPECIES_PACK),
+            new DlcInfo("Infernals Species Pack", SPECIES_PACK)
+    );
+
+    /** DLC trigger name to the DLC it checks (fallback only). */
+    public static final Map<String, String> FALLBACK_TRIGGERS = Map.ofEntries(
+            Map.entry("has_apocalypse_dlc", "Apocalypse"),
+            Map.entry("has_federations_dlc", "Federations"),
+            Map.entry("has_megacorp_dlc", "Megacorp"),
+            Map.entry("has_nemesis", "Nemesis"),
+            Map.entry("has_overlord_dlc", "Overlord"),
+            Map.entry("has_paragon_dlc", "Galactic Paragons"),
+            Map.entry("has_astral_planes_dlc", "Astral Planes"),
+            Map.entry("has_machine_age_dlc", "The Machine Age"),
+            Map.entry("has_cosmic_storms_dlc", "Cosmic Storms"),
+            Map.entry("has_biogenesis_dlc", "BioGenesis"),
+            Map.entry("has_shroud_dlc", "Shadows of the Shroud"),
+            Map.entry("has_nomads_dlc", "Nomads"),
+            Map.entry("has_force_of_will_dlc", "Willpower"),
+            Map.entry("has_leviathans", "Leviathans Story Pack"),
+            Map.entry("has_synthetic_dawn", "Synthetic Dawn Story Pack"),
+            Map.entry("has_distar", "Distant Stars Story Pack"),
+            Map.entry("has_ancrel", "Ancient Relics Story Pack"),
+            Map.entry("has_first_contact_dlc", "First Contact Story Pack"),
+            Map.entry("has_grand_archive_dlc", "Grand Archive"),
+            Map.entry("has_plantoids", "Plantoids Species Pack"),
+            Map.entry("has_lithoids", "Lithoids Species Pack"),
+            Map.entry("has_necroids", "Necroids Species Pack"),
+            Map.entry("has_aquatics", "Aquatics Species Pack"),
+            Map.entry("has_toxoids", "Toxoids Species Pack"),
+            Map.entry("has_infernals", "Infernals Species Pack")
+    );
+
+    /**
+     * Names used by earlier versions of this app in saved settings, mapped to the names the game
+     * uses. Applied when settings are loaded so a user's choices survive the rename.
+     */
+    private static final Map<String, String> LEGACY_NAMES = Map.of(
+            "Machine Age", "The Machine Age",
+            "The Shroud", "Shadows of the Shroud",
+            "First Contact", "First Contact Story Pack"
+    );
+
+    public static String canonicalName(String storedName) {
+        return LEGACY_NAMES.getOrDefault(storedName, storedName);
     }
 
     private DlcRegistry() {}

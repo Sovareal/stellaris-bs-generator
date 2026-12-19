@@ -1,5 +1,8 @@
 package com.stellaris.bsgenerator.extractor;
 
+import com.stellaris.bsgenerator.dlc.DlcCatalog;
+import com.stellaris.bsgenerator.dlc.DlcExpr;
+import com.stellaris.bsgenerator.dlc.DlcRequirementParser;
 import com.stellaris.bsgenerator.model.GraphicalCulture;
 import com.stellaris.bsgenerator.parser.ast.ClausewitzNode;
 import lombok.extern.slf4j.Slf4j;
@@ -26,6 +29,10 @@ public class GraphicalCultureExtractor {
     );
 
     public List<GraphicalCulture> extract(ClausewitzNode root) {
+        return extract(root, DlcCatalog.fallback());
+    }
+
+    public List<GraphicalCulture> extract(ClausewitzNode root, DlcCatalog catalog) {
         List<GraphicalCulture> cultures = new ArrayList<>();
 
         for (var node : root.children()) {
@@ -44,7 +51,11 @@ public class GraphicalCultureExtractor {
             }
 
             // Include: no selectable block (base cultures) or selectable with conditions
-            cultures.add(new GraphicalCulture(node.key()));
+            DlcExpr dlc = DlcExpr.allOf(java.util.stream.Stream.of(
+                            DlcRequirementParser.parse(selectable.orElse(null), catalog),
+                            DlcRequirementParser.parse(node.child("randomized").orElse(null), catalog))
+                    .filter(java.util.Objects::nonNull).toList());
+            cultures.add(new GraphicalCulture(node.key(), dlc));
         }
 
         log.info("Extracted {} player-selectable graphical cultures", cultures.size());

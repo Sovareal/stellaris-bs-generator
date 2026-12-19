@@ -13,6 +13,41 @@ import static org.junit.jupiter.api.Assertions.*;
 class RequirementBlockParserTest {
 
     @Test
+    void notWithSeveralValuesMeansNoneOfThem() {
+        // civics = { NOT = { value = civic_a value = civic_b } }: Clausewitz NOT with several conditions is NOR
+        var node = ClausewitzNode.block("possible", List.of(
+                ClausewitzNode.block("civics", List.of(
+                        ClausewitzNode.block("NOT", List.of(
+                                ClausewitzNode.leaf("value", "civic_a"),
+                                ClausewitzNode.leaf("value", "civic_b")))))));
+        var block = RequirementBlockParser.parse(node);
+        var reqs = block.get(RequirementCategory.CIVICS);
+        assertEquals(1, reqs.size());
+        assertEquals(new Requirement.Nor(List.of("civic_a", "civic_b")), reqs.getFirst());
+    }
+
+    @Test
+    void preferredPlanetClassIsParsedAsPlanetClassRequirement() {
+        // preferred_planet_class = { NOT = { text = does_not_have_volcanic_homeworld value = pc_volcanic } }
+        var node = ClausewitzNode.block("possible", List.of(
+                ClausewitzNode.block("preferred_planet_class", List.of(
+                        ClausewitzNode.block("NOT", List.of(
+                                ClausewitzNode.leaf("text", "does_not_have_volcanic_homeworld"),
+                                ClausewitzNode.leaf("value", "pc_volcanic")))))));
+        var reqs = RequirementBlockParser.parse(node).get(RequirementCategory.PLANET_CLASS);
+        assertEquals(List.of(new Requirement.Not("pc_volcanic")), reqs);
+    }
+
+    @Test
+    void notWithOneValueStaysNot() {
+        var node = ClausewitzNode.block("possible", List.of(
+                ClausewitzNode.block("civics", List.of(
+                        ClausewitzNode.block("NOT", List.of(ClausewitzNode.leaf("value", "civic_a")))))));
+        var reqs = RequirementBlockParser.parse(node).get(RequirementCategory.CIVICS);
+        assertEquals(new Requirement.Not("civic_a"), reqs.getFirst());
+    }
+
+    @Test
     void nullNodeReturnsNull() {
         assertNull(RequirementBlockParser.parse(null));
     }

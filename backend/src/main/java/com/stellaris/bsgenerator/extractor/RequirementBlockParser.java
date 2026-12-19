@@ -121,10 +121,14 @@ public final class RequirementBlockParser {
                     }
                 }
                 case "NOT" -> {
+                    // In Clausewitz NOT with several conditions means none of them (NOR); reading only the
+                    // first value silently dropped the others (e.g. Pleasure Seekers vs Shared Burden).
                     if (child.isBlock()) {
-                        var notValue = child.childValue("value").orElse(null);
-                        if (notValue != null) {
-                            requirements.add(new Requirement.Not(notValue));
+                        List<String> values = extractValues(child);
+                        if (values.size() == 1) {
+                            requirements.add(new Requirement.Not(values.getFirst()));
+                        } else if (values.size() > 1) {
+                            requirements.add(new Requirement.Nor(List.copyOf(values)));
                         }
                     }
                 }

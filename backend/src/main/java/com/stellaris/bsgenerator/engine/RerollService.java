@@ -23,7 +23,12 @@ public class RerollService {
     private final RequirementEvaluator evaluator;
     private final EmpireGeneratorService generatorService;
 
-    private final Random random = new Random();
+    private Random random = new Random();
+
+    /** Makes rerolls reproducible (tests, bug reports). Production uses an unseeded random. */
+    void seed(long seed) {
+        this.random = new Random(seed);
+    }
 
     /**
      * Reroll a specific category, returning an updated empire.
@@ -42,6 +47,7 @@ public class RerollService {
             case AUTHORITY -> rerollAuthority(empire);
             case CIVIC1 -> rerollCivic(empire, 0);
             case CIVIC2 -> rerollCivic(empire, 1);
+            case CIVIC3 -> rerollCivic(empire, 2);
             case ORIGIN -> rerollOrigin(empire);
             case HOMEWORLD -> rerollHomeworld(empire);
             case SHIPSET -> rerollShipset(empire);
@@ -77,7 +83,7 @@ public class RerollService {
             state = state.withAuthority(empire.authority().id());
             boolean civicsCompatible = true;
             for (var civic : empire.civics()) {
-                if (!evaluator.evaluateBoth(civic.potential(), civic.possible(), state)) {
+                if (!evaluator.evaluateBoth(civic.potential(), civic.possible(), state.withCivicsDecided())) {
                     civicsCompatible = false;
                     break;
                 }
@@ -116,14 +122,17 @@ public class RerollService {
     }
 
     private GeneratedEmpire rerollAuthority(GeneratedEmpire empire) {
+        // The origin stays, so replacement civics must be valid with it (Planetscapers forbids Void Dwellers)
         var state = EmpireState.empty()
                 .withEthics(toEthicIds(empire.ethics()))
                 .withSpeciesArchetype(empire.speciesArchetype().id())
                 .withSpeciesClass(empire.speciesClass())
+                .withOrigin(empire.origin().id())
+                .withHomeworldClass(homeworldClassOf(empire))
                 .withNomadic(empire.nomadic());
         var compatible = filterService.getCompatibleAuthorities(state).stream()
                 .filter(a -> !a.id().equals(empire.authority().id()))
-                .filter(a -> filterService.getCompatibleCivics(state.withAuthority(a.id())).size() >= 2)
+                .filter(a -> filterService.getCompatibleCivics(state.withAuthority(a.id())).size() >= empire.civics().size())
                 .toList();
 
         if (compatible.isEmpty()) {
@@ -150,7 +159,7 @@ public class RerollService {
                 if (j != i) otherIds.add(updatedCivics.get(j).id());
             }
             var checkState = newState.withCivics(otherIds);
-            if (!evaluator.evaluateBoth(civic.potential(), civic.possible(), checkState)) {
+            if (!evaluator.evaluateBoth(civic.potential(), civic.possible(), checkState.withCivicsDecided())) {
                 // Civic is incompatible with the new authority — replace it
                 var pickable = filterService.getCompatibleCivics(checkState).stream()
                         .filter(c -> !otherIds.contains(c.id()))
@@ -178,13 +187,13 @@ public class RerollService {
 
         // Civics changed — re-derive dependent fields (same as rerollCivic)
         var newSecondary = generatorService.generateSecondarySpecies(empire.origin(), finalCivics, empire.speciesClass());
-        var newTraits = preserveRandomTraits(empire, empire.origin(), finalCivics);
+        var newTraits = preserveRandomTraits(empire, empire.origin(), finalCivics, empire.nomadic());
         int newPointsUsed = newTraits.stream().mapToInt(SpeciesTrait::cost).sum();
 
         var hw = rederiveHomeworldIfConstraintChanged(
                 empire.origin(), empire.speciesClass(),
                 empire.speciesTraits(), newTraits,
-                empire.homeworld(), empire.habitabilityPreference());
+                empire.homeworld(), empire.habitabilityPreference(), finalCivics);
 
         return copyWith(empire, b -> {
             b.authority = newAuth;
@@ -214,14 +223,27 @@ public class RerollService {
         throw new GenerationException("Could not switch gestalt type to " + targetAuthId);
     }
 
+    /** The homeworld class of the empire; null for nomadic arkships. */
+    private static String homeworldClassOf(GeneratedEmpire empire) {
+        return empire.nomadic() || empire.homeworld() == null ? null : empire.homeworld().id();
+    }
+
     private GeneratedEmpire rerollCivic(GeneratedEmpire empire, int index) {
-        var otherCivicId = empire.civics().get(1 - index).id();
+        if (index >= empire.civics().size()) {
+            throw new IllegalArgumentException("This empire has no civic slot " + (index + 1));
+        }
+        var otherCivicIds = new HashSet<String>();
+        for (int i = 0; i < empire.civics().size(); i++) {
+            if (i != index) otherCivicIds.add(empire.civics().get(i).id());
+        }
         var state = EmpireState.empty()
                 .withEthics(toEthicIds(empire.ethics()))
                 .withAuthority(empire.authority().id())
                 .withSpeciesArchetype(empire.speciesArchetype().id())
                 .withSpeciesClass(empire.speciesClass())
-                .withCivics(Set.of(otherCivicId))
+                .withCivics(otherCivicIds)
+                .withOrigin(empire.origin().id())
+                .withHomeworldClass(homeworldClassOf(empire))
                 .withNomadic(empire.nomadic());
 
         var compatible = filterService.getCompatibleCivics(state).stream()
@@ -241,13 +263,13 @@ public class RerollService {
         var newSecondary = generatorService.generateSecondarySpecies(empire.origin(), civicsList, empire.speciesClass());
 
         // Preserve random traits; update enforced layer for new civic
-        var newTraits = preserveRandomTraits(empire, empire.origin(), civicsList);
+        var newTraits = preserveRandomTraits(empire, empire.origin(), civicsList, empire.nomadic());
         int newPointsUsed = newTraits.stream().mapToInt(SpeciesTrait::cost).sum();
 
         var hw = rederiveHomeworldIfConstraintChanged(
                 empire.origin(), empire.speciesClass(),
                 empire.speciesTraits(), newTraits,
-                empire.homeworld(), empire.habitabilityPreference());
+                empire.homeworld(), empire.habitabilityPreference(), civicsList);
 
         return copyWith(empire, b -> {
             b.civics = civicsList;
@@ -290,22 +312,26 @@ public class RerollService {
                 .withSpeciesClass(empire.speciesClass())
                 .withNomadic(empire.nomadic())
                 .withOrigin(newOrigin.id());
-        var newCivics = revalidateCivics(empire.civics(), stateForCivics);
+        stateForCivics = EmpireGeneratorService.withFixedHomeworld(stateForCivics, newOrigin);
+        var newCivics = adjustCivicSlots(empire.civics(), newOrigin, stateForCivics);
         var stateWithOrigin = stateForCivics.withCivics(toCivicIds(newCivics));
 
         // Re-generate secondary species when origin changes
         var newSecondary = generatorService.generateSecondarySpecies(newOrigin, newCivics, empire.speciesClass());
 
         // Preserve random traits; update enforced layer for new origin
-        var newTraits = preserveRandomTraits(empire, newOrigin, newCivics);
+        var newTraits = preserveRandomTraits(empire, newOrigin, newCivics, empire.nomadic());
         int newPointsUsed = newTraits.stream().mapToInt(SpeciesTrait::cost).sum();
 
         // Regenerate leader traits: origin change may affect valid trait pool (e.g., Treasure Hunters → other)
         var newLeaderTraits = generatorService.pickLeaderTraits(empire.leaderClass(), stateWithOrigin);
 
         // Regenerate homeworld and hab pref: origin change affects fixed planets (e.g., Void Dwellers → Habitat)
-        var newHomeworld = generatorService.pickHomeworld(newOrigin, newTraits, empire.speciesClass());
-        var newHabPref = generatorService.pickHabitabilityPreference(newOrigin, newHomeworld);
+        // A nomadic empire stays on its ark
+        var newHomeworld = empire.nomadic()
+                ? new PlanetClass("pc_ark", "fixed")
+                : generatorService.pickHomeworld(newOrigin, newTraits, empire.speciesClass(), newCivics);
+        var newHabPref = empire.nomadic() ? newHomeworld : generatorService.pickHabitabilityPreference(newOrigin, newHomeworld);
 
         return copyWith(empire, b -> {
             b.origin = newOrigin;
@@ -313,7 +339,6 @@ public class RerollService {
             b.secondarySpecies = newSecondary;
             b.speciesTraits = newTraits;
             b.traitPointsUsed = newPointsUsed;
-            b.traitPointsBudget = empire.speciesArchetype().traitPoints();
             b.leaderTraits = newLeaderTraits;
             b.homeworld = newHomeworld;
             b.habitabilityPreference = newHabPref;
@@ -355,11 +380,11 @@ public class RerollService {
                 : generatorService.pickOrigin(state);
         state = state.withOrigin(newOrigin.id());
 
-        List<Civic> newCivics = revalidateCivics(empire.civics(), state);
+        List<Civic> newCivics = adjustCivicSlots(empire.civics(), newOrigin, state);
         state = state.withCivics(toCivicIds(newCivics));
 
         var newSecondary = generatorService.generateSecondarySpecies(newOrigin, newCivics, empire.speciesClass());
-        var newTraits = preserveRandomTraits(empire, newOrigin, newCivics);
+        var newTraits = preserveRandomTraits(empire, newOrigin, newCivics, newNomadic);
         int newPointsUsed = newTraits.stream().mapToInt(SpeciesTrait::cost).sum();
 
         PlanetClass homeworld;
@@ -370,7 +395,7 @@ public class RerollService {
             habPref = homeworld;
             arkshipType = generatorService.pickArkshipType();
         } else {
-            homeworld = generatorService.pickHomeworld(newOrigin, newTraits, empire.speciesClass());
+            homeworld = generatorService.pickHomeworld(newOrigin, newTraits, empire.speciesClass(), newCivics);
             habPref = generatorService.pickHabitabilityPreference(newOrigin, homeworld);
             arkshipType = null;
         }
@@ -405,6 +430,18 @@ public class RerollService {
     }
 
     /**
+     * Fits the civics to the new origin: drops the last civic(s) when the origin grants fewer slots
+     * (leaving Great Mosaic), re-validates the rest against the new origin, then picks extra civics
+     * when the origin grants more (entering Great Mosaic). {@code state} must contain the new origin.
+     */
+    private List<Civic> adjustCivicSlots(List<Civic> current, Origin newOrigin, EmpireState state) {
+        int slots = EmpireGeneratorService.civicSlots(newOrigin);
+        var kept = current.size() > slots ? current.subList(0, slots) : current;
+        var revalidated = revalidateCivics(kept, state);
+        return generatorService.fillCivicSlots(state.withCivics(toCivicIds(revalidated)), revalidated, slots);
+    }
+
+    /**
      * Re-validates each civic against the given state, replacing any that are no longer
      * compatible (e.g. nomadic-exclusive civics when flipping to non-nomadic, or a civic whose
      * own possible-block forbids the newly-picked origin, like Planetscapers vs Shattered Ring).
@@ -412,10 +449,16 @@ public class RerollService {
     private List<Civic> revalidateCivics(List<Civic> current, EmpireState state) {
         var result = new ArrayList<Civic>();
         var runningState = state;
-        for (var civic : current) {
+        for (int i = 0; i < current.size(); i++) {
+            var civic = current.get(i);
             Civic kept = civic;
-            if (!evaluator.evaluateBoth(civic.potential(), civic.possible(), runningState)) {
-                var pickable = filterService.getCompatibleCivics(runningState);
+            if (!evaluator.evaluateBoth(civic.potential(), civic.possible(), runningState.withCivicsDecided())) {
+                // a replacement must not duplicate a civic that is still waiting to be validated
+                var waiting = new HashSet<String>();
+                for (int j = i + 1; j < current.size(); j++) waiting.add(current.get(j).id());
+                var pickable = filterService.getCompatibleCivics(runningState).stream()
+                        .filter(c -> !waiting.contains(c.id()))
+                        .toList();
                 if (pickable.isEmpty()) {
                     throw new GenerationException("No replacement civic available for: " + civic.id());
                 }
@@ -485,6 +528,8 @@ public class RerollService {
         var candidates = filterService.getCompatibleTraits(empire.speciesArchetype().id(), state).stream()
                 .filter(t -> !excludedIds.contains(t.id()))
                 .filter(t -> t.cost() <= availableBudget)
+                .filter(t -> generatorService.traitFitsHomeworld(t, remainingTraits, empire.origin(),
+                        empire.speciesClass(), empire.civics(), empire.nomadic()))
                 .toList();
 
         if (candidates.isEmpty()) {
@@ -508,7 +553,7 @@ public class RerollService {
         var hw = rederiveHomeworldIfConstraintChanged(
                 empire.origin(), empire.speciesClass(),
                 currentTraits, newTraitList,
-                empire.homeworld(), empire.habitabilityPreference());
+                empire.homeworld(), empire.habitabilityPreference(), empire.civics());
 
         var updated = copyWith(empire, b -> {
             b.speciesTraits = newTraitList;
@@ -582,6 +627,8 @@ public class RerollService {
         var candidates = available.stream()
                 .filter(t -> !excludedIds.contains(t.id()))
                 .filter(t -> !excludedByOpposites.contains(t.id()))
+                .filter(t -> generatorService.traitFitsHomeworld(t, empire.speciesTraits(), empire.origin(),
+                        empire.speciesClass(), empire.civics(), empire.nomadic()))
                 .filter(t -> {
                     if (picksRemaining == 1) {
                         // Last pick: must leave balance >= 0 (finish within budget)
@@ -610,7 +657,7 @@ public class RerollService {
         var hw = rederiveHomeworldIfConstraintChanged(
                 empire.origin(), empire.speciesClass(),
                 empire.speciesTraits(), newTraitList,
-                empire.homeworld(), empire.habitabilityPreference());
+                empire.homeworld(), empire.habitabilityPreference(), empire.civics());
 
         var updated = copyWith(empire, b -> {
             b.speciesTraits = newTraitList;
@@ -783,7 +830,7 @@ public class RerollService {
      * random traits to remove any that conflict with the new enforced trait opposites or are
      * now covered by the new enforced set. Returns enforced + compatible randoms combined.
      */
-    private List<SpeciesTrait> preserveRandomTraits(GeneratedEmpire empire, Origin newOrigin, List<Civic> newCivics) {
+    private List<SpeciesTrait> preserveRandomTraits(GeneratedEmpire empire, Origin newOrigin, List<Civic> newCivics, boolean nomadic) {
         // Old enforced IDs to identify which current traits are "random"
         var oldEnforcedIds = new HashSet<>(generatorService.collectEnforcedTraitIds(empire.origin(), empire.civics()));
 
@@ -798,7 +845,7 @@ public class RerollService {
                 .withAuthority(empire.authority().id())
                 .withSpeciesArchetype(empire.speciesArchetype().id())
                 .withSpeciesClass(empire.speciesClass())
-                .withNomadic(empire.nomadic());
+                .withNomadic(nomadic);
         var newEnforcedTraits = generatorService.buildSpeciesTraits(
                 empire.speciesArchetype(), stateForBuild, newOrigin, newCivics);
 
@@ -816,31 +863,48 @@ public class RerollService {
                 .filter(t -> !newEnforcedOpposites.contains(t.id()))
                 .toList();
 
-        var combined = new ArrayList<>(newEnforcedTraits);
-        combined.addAll(filteredRandoms);
+        // A new enforced trait (or origin) may leave a random trait without any possible homeworld
+        var fittingRandoms = new ArrayList<SpeciesTrait>();
+        var accepted = new ArrayList<>(newEnforcedTraits);
+        for (var t : filteredRandoms) {
+            if (generatorService.traitFitsHomeworld(t, accepted, newOrigin, empire.speciesClass(), newCivics, nomadic)) {
+                fittingRandoms.add(t);
+                accepted.add(t);
+            }
+        }
 
-        // Trim over-budget randoms: new enforced traits may consume budget that old randoms relied on
-        int budget = empire.speciesArchetype().traitPoints();
-        var mutableRandoms = new ArrayList<>(filteredRandoms);
-        mutableRandoms.sort(Comparator.comparingInt(SpeciesTrait::cost).reversed());
-        for (var t : mutableRandoms) {
-            int total = combined.stream().mapToInt(SpeciesTrait::cost).sum();
-            if (total <= budget) break;
+        var combined = new ArrayList<>(newEnforcedTraits);
+        combined.addAll(fittingRandoms);
+
+        var effective = effectiveArchetype(empire.speciesArchetype(), newOrigin, newCivics);
+
+        // Trim over-count randoms first: new enforced traits (or a lost pick bonus) may leave fewer pick slots.
+        // Free enforced traits do not use a pick. Trimming picks before points matters: dropping a random
+        // trait with a negative cost would otherwise push an already fitted budget over again.
+        int maxTraits = effective.maxTraits();
+        var removable = new ArrayList<SpeciesTrait>();
+        for (var t : combined) {
+            if (!newEnforcedIds.contains(t.id())) removable.add(t);
+        }
+        Collections.shuffle(removable, random);
+        for (var t : removable) {
+            long picksUsed = combined.stream().filter(c -> !newEnforcedIds.contains(c.id()) || c.cost() != 0).count();
+            if (picksUsed <= maxTraits) break;
             combined.remove(t);
         }
 
-        // Trim over-count randoms: new enforced traits may consume pick slots that old randoms relied on
-        int maxTraits = empire.speciesArchetype().maxTraits();
-        if (combined.size() > maxTraits) {
-            var removable = new ArrayList<SpeciesTrait>();
-            for (var t : combined) {
-                if (!newEnforcedIds.contains(t.id())) removable.add(t);
-            }
-            Collections.shuffle(removable, random);
-            for (var t : removable) {
-                if (combined.size() <= maxTraits) break;
-                combined.remove(t);
-            }
+        // Trim over-budget randoms: new enforced traits (or a lost point bonus) may consume budget that old
+        // randoms relied on. Only expensive traits are dropped, most expensive first.
+        int budget = effective.traitPoints();
+        var expensive = new ArrayList<SpeciesTrait>();
+        for (var t : combined) {
+            if (!newEnforcedIds.contains(t.id()) && t.cost() > 0) expensive.add(t);
+        }
+        expensive.sort(Comparator.comparingInt(SpeciesTrait::cost).reversed());
+        for (var t : expensive) {
+            int total = combined.stream().mapToInt(SpeciesTrait::cost).sum();
+            if (total <= budget) break;
+            combined.remove(t);
         }
 
         return List.copyOf(combined);
@@ -878,7 +942,7 @@ public class RerollService {
         var hw = rederiveHomeworldIfConstraintChanged(
                 empire.origin(), empire.speciesClass(),
                 empire.speciesTraits(), finalTraits,
-                empire.homeworld(), empire.habitabilityPreference());
+                empire.homeworld(), empire.habitabilityPreference(), empire.civics());
 
         var updated = copyWith(empire, b -> {
             b.speciesTraits = finalTraits;
@@ -892,21 +956,10 @@ public class RerollService {
         return updated;
     }
 
-    /** Cold planet types that Infernal species cannot inhabit. */
-    private static final Set<String> INF_REMOVED_PLANETS = Set.of("pc_arctic", "pc_alpine", "pc_tundra");
 
     private GeneratedEmpire rerollHomeworld(GeneratedEmpire empire) {
-        var planets = new ArrayList<>(filterService.getHabitablePlanetClasses().stream()
-                .filter(p -> !p.id().equals(empire.homeworld().id()))
-                .toList());
-
-        // Infernal species: add volcanic, remove cold worlds
-        if ("INF".equals(empire.speciesClass())) {
-            if (planets.stream().noneMatch(p -> "pc_volcanic".equals(p.id()))) {
-                planets.add(new PlanetClass("pc_volcanic", "volcanic"));
-            }
-            planets.removeIf(p -> INF_REMOVED_PLANETS.contains(p.id()));
-        }
+        var planets = new ArrayList<>(generatorService.pickableHomeworlds(empire.origin(), empire.speciesClass(), empire.civics()));
+        planets.removeIf(p -> p.id().equals(empire.homeworld().id()));
 
         // Constrain by trait allowed_planet_classes (e.g., Aquatic → pc_ocean only)
         Set<String> traitPlanetRestriction = generatorService.collectTraitPlanetClasses(empire.speciesTraits());
@@ -980,12 +1033,18 @@ public class RerollService {
     private HomeworldDerivation rederiveHomeworldIfConstraintChanged(
             Origin origin, String speciesClass,
             List<SpeciesTrait> oldTraits, List<SpeciesTrait> newTraits,
-            PlanetClass currentHomeworld, PlanetClass currentHabPref) {
-        if (generatorService.collectTraitPlanetClasses(newTraits)
-                .equals(generatorService.collectTraitPlanetClasses(oldTraits))) {
+            PlanetClass currentHomeworld, PlanetClass currentHabPref, List<Civic> civics) {
+        // a nomadic empire lives on its ark whatever traits it gets
+        if ("pc_ark".equals(currentHomeworld.id())) {
             return new HomeworldDerivation(currentHomeworld, currentHabPref);
         }
-        var hw = generatorService.pickHomeworld(origin, newTraits, speciesClass);
+        // keep the homeworld while the trait restrictions are unchanged and origin and civics still accept it
+        if (generatorService.collectTraitPlanetClasses(newTraits)
+                .equals(generatorService.collectTraitPlanetClasses(oldTraits))
+                && PlanetClassRules.allows(origin, civics, currentHomeworld.id())) {
+            return new HomeworldDerivation(currentHomeworld, currentHabPref);
+        }
+        var hw = generatorService.pickHomeworld(origin, newTraits, speciesClass, civics);
         return new HomeworldDerivation(hw, generatorService.pickHabitabilityPreference(origin, hw));
     }
 
@@ -1038,9 +1097,18 @@ public class RerollService {
         }
     }
 
+    /** The archetype with the trait bonuses of the given origin and civics, starting from the game's base values. */
+    private SpeciesArchetype effectiveArchetype(SpeciesArchetype current, Origin origin, List<Civic> civics) {
+        var base = filterService.findArchetype(current.id());
+        return TraitBudget.apply(base != null ? base : current, origin, civics);
+    }
+
     private GeneratedEmpire copyWith(GeneratedEmpire empire, java.util.function.Consumer<EmpireBuilder> mutator) {
         var builder = new EmpireBuilder(empire);
         mutator.accept(builder);
+        // Origin and civics decide the trait budget, so every copy that may change them re-derives it
+        builder.speciesArchetype = effectiveArchetype(builder.speciesArchetype, builder.origin, builder.civics);
+        builder.traitPointsBudget = builder.speciesArchetype.traitPoints();
         return builder.build();
     }
 
@@ -1064,6 +1132,7 @@ public class RerollService {
             case AUTHORITY -> old.authority().id() + " → " + updated.authority().id();
             case CIVIC1 -> old.civics().get(0).id() + " → " + updated.civics().get(0).id();
             case CIVIC2 -> old.civics().get(1).id() + " → " + updated.civics().get(1).id();
+            case CIVIC3 -> old.civics().get(2).id() + " → " + updated.civics().get(2).id();
             case ORIGIN -> old.origin().id() + " → " + updated.origin().id();
             case HOMEWORLD -> old.homeworld().id() + " → " + updated.homeworld().id();
             case SHIPSET -> old.shipset().id() + " → " + updated.shipset().id();

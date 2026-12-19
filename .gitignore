@@ -44,3 +44,6 @@ docs/
 .env
 .env.local
 *.log
+
+# Python bytecode
+__pycache__/

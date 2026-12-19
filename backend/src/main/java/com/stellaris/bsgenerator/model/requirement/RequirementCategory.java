@@ -16,7 +16,9 @@ public enum RequirementCategory {
     SPECIES_ARCHETYPE("species_archetype"),
     GRAPHICAL_CULTURE("graphical_culture"),
     COUNTRY_TYPE("country_type"),
-    IS_NOMADIC("is_nomadic");
+    IS_NOMADIC("is_nomadic"),
+    /** preferred_planet_class: the planet class of the homeworld (Agrarian Idyll forbids pc_volcanic). */
+    PLANET_CLASS("preferred_planet_class");
 
     private final String clausewitzKey;
 

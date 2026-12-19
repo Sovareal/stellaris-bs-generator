@@ -1,5 +1,6 @@
 package com.stellaris.bsgenerator.extractor;
 
+import com.stellaris.bsgenerator.dlc.DlcCatalog;
 import com.stellaris.bsgenerator.model.Authority;
 import com.stellaris.bsgenerator.model.requirement.Requirement;
 import com.stellaris.bsgenerator.model.requirement.RequirementBlock;
@@ -20,6 +21,10 @@ public class AuthorityExtractor {
     );
 
     public List<Authority> extract(ClausewitzNode root) {
+        return extract(root, DlcCatalog.fallback());
+    }
+
+    public List<Authority> extract(ClausewitzNode root, DlcCatalog catalog) {
         List<Authority> authorities = new ArrayList<>();
 
         for (var node : root.children()) {
@@ -52,7 +57,8 @@ public class AuthorityExtractor {
             boolean isGestalt = GESTALT_AUTHORITIES.contains(id);
 
             authorities.add(new Authority(id, electionType, hasHeir,
-                    potential, possible, randomWeight, isGestalt));
+                    potential, possible, randomWeight, isGestalt,
+                    CivicExtractor.nameSwaps(node, "advanced_authority_swap", catalog)));
         }
 
         log.info("Extracted {} player authorities", authorities.size());

@@ -80,7 +80,7 @@ class RerollServiceTest {
                 var updated = rerollService.reroll(session, RerollCategory.AUTHORITY);
                 assertNotNull(updated);
                 assertFalse(session.canReroll(), "Reroll should be used up");
-                assertEquals(2, updated.civics().size(), "Civics should still be 2");
+                assertEquals(EmpireGeneratorService.civicSlots(updated.origin()), updated.civics().size(), "Civic slots should be unchanged");
                 return;
             } catch (GenerationException e) {
                 // This empire had no alternative authority (locked by civics/origin); try next
@@ -256,7 +256,7 @@ class RerollServiceTest {
                 false, null);
 
         boolean landedOnShatteredRing = false;
-        for (int attempt = 0; attempt < 150 && !landedOnShatteredRing; attempt++) {
+        for (int attempt = 0; attempt < 800 && !landedOnShatteredRing; attempt++) {
             session.reset(synthetic);
             GeneratedEmpire result;
             try {
@@ -270,7 +270,7 @@ class RerollServiceTest {
                         "Planetscapers must not survive an origin reroll into Shattered Ring");
             }
         }
-        assertTrue(landedOnShatteredRing, "Origin reroll never landed on Shattered Ring in 150 attempts -- test inconclusive");
+        assertTrue(landedOnShatteredRing, "Origin reroll never landed on Shattered Ring in 800 attempts -- test inconclusive");
     }
 
     @Test

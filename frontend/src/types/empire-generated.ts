@@ -19,6 +19,7 @@ export interface AuthorityDto {
 export interface CivicDto {
   id: string;
   displayName: string | null;
+  iconId: string;
 }
 
 export interface DlcInfo {

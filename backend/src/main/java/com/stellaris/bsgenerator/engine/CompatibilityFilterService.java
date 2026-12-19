@@ -1,6 +1,7 @@
 package com.stellaris.bsgenerator.engine;
 
 import com.stellaris.bsgenerator.config.SettingsService;
+import com.stellaris.bsgenerator.dlc.DlcExpr;
 import com.stellaris.bsgenerator.model.*;
 import com.stellaris.bsgenerator.parser.cache.GameDataManager;
 import lombok.RequiredArgsConstructor;
@@ -44,12 +45,65 @@ public class CompatibilityFilterService {
      */
     public List<Civic> getCompatibleCivics(EmpireState state) {
         var disabled = disabledDlcs();
+        var origin = originOf(state);
+        // the civics are being decided right now: an empty set must not defer civic requirements
+        var civicState = state.withCivicsDecided();
+        var chosen = gameDataManager.getCivics().stream()
+                .filter(c -> state.civics().contains(c.id()))
+                .toList();
         return gameDataManager.getCivics().stream()
                 .filter(Civic::pickableAtStart)
                 .filter(c -> !state.civics().contains(c.id()))
                 .filter(c -> !isDlcDisabled(c.dlcRequirement(), disabled))
-                .filter(c -> evaluator.evaluateBoth(c.potential(), c.possible(), state))
+                .filter(c -> evaluator.evaluateBoth(c.potential(), c.possible(), civicState))
+                .filter(c -> chosen.isEmpty() || keepsChosenCivicsValid(chosen, c, civicState))
+                .filter(c -> origin == null || originAllowsCivic(origin, c, state))
                 .toList();
+    }
+
+    /**
+     * Incompatibilities are often declared on one civic only (Megacity Architects forbids
+     * Environmentalist, Environmentalist says nothing). A candidate must therefore not break the
+     * potential/possible of a civic that is already chosen once the candidate is added.
+     */
+    private boolean keepsChosenCivicsValid(List<Civic> chosen, Civic candidate, EmpireState civicState) {
+        var civics = new java.util.HashSet<>(civicState.civics());
+        civics.add(candidate.id());
+        var withCandidate = civicState.withCivics(civics);
+        for (var existing : chosen) {
+            if (!evaluator.evaluateBoth(existing.potential(), existing.possible(), withCandidate)) return false;
+        }
+        return true;
+    }
+
+    /** Changes whenever the origin pool changes (game data reload, DLC settings); keys cached origin balancing. */
+    public String originPoolKey() {
+        return System.identityHashCode(gameDataManager.getOrigins()) + ":" + disabledDlcs().hashCode();
+    }
+
+    /** True if the id is a civic definition of the loaded game data (used to pick a swapped civic's icon). */
+    public boolean isCivicId(String id) {
+        return gameDataManager.getCivics().stream().anyMatch(c -> c.id().equals(id));
+    }
+
+    /** The origin already chosen in the state, or null while it is still undecided. */
+    private Origin originOf(EmpireState state) {
+        if (state.origin() == null) return null;
+        return gameDataManager.getOrigins().stream()
+                .filter(o -> o.id().equals(state.origin()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    /**
+     * Restrictions are often declared on the origin side only (Lost Makers forbids three machine
+     * civics, the civics themselves say nothing). Once the origin is known, a candidate civic must
+     * also satisfy the origin's own potential/possible with the civic added.
+     */
+    private boolean originAllowsCivic(Origin origin, Civic candidate, EmpireState state) {
+        var civics = new java.util.HashSet<>(state.civics());
+        civics.add(candidate.id());
+        return evaluator.evaluateBoth(origin.potential(), origin.possible(), state.withCivics(civics));
     }
 
     /**
@@ -69,8 +123,10 @@ public class CompatibilityFilterService {
      * Filters by allowed_archetypes, plus origin/civic/ethic restrictions.
      */
     public List<SpeciesTrait> getCompatibleTraits(String archetypeId, EmpireState state) {
+        var disabled = disabledDlcs();
         return gameDataManager.getSpeciesTraits().stream()
                 .filter(t -> t.allowedArchetypes().contains(archetypeId))
+                .filter(t -> !isDlcDisabled(t.dlcRequirement(), disabled))
                 .filter(t -> matchesAllowList(t.allowedSpeciesClasses(), state.speciesClass()))
                 .filter(t -> matchesAllowList(t.allowedOrigins(), state.origin()))
                 .filter(t -> matchesForbidList(t.forbiddenOrigins(), state.origin()))
@@ -113,8 +169,9 @@ public class CompatibilityFilterService {
      * Get non-gestalt ethics (for regular empire generation).
      */
     public List<Ethic> getRegularEthics() {
+        // Absolute ethics cannot be chosen at empire creation (reached in play via a fanatic ethic and an ideology)
         return gameDataManager.getEthics().stream()
-                .filter(e -> !e.isGestalt())
+                .filter(e -> !e.isGestalt() && !e.absolute())
                 .toList();
     }
 
@@ -149,6 +206,14 @@ public class CompatibilityFilterService {
     /**
      * Get player-selectable species archetypes (excludes PRESAPIENT, OTHER).
      */
+    /** The archetype as the game defines it (no origin or civic bonuses), or null if unknown. */
+    public SpeciesArchetype findArchetype(String id) {
+        return gameDataManager.getSpeciesArchetypes().stream()
+                .filter(a -> a.id().equals(id))
+                .findFirst()
+                .orElse(null);
+    }
+
     public List<SpeciesArchetype> getSelectableArchetypes() {
         return gameDataManager.getSpeciesArchetypes().stream()
                 .filter(a -> !a.id().equals("PRESAPIENT") && !a.id().equals("OTHER") && !a.id().equals("ROBOT"))
@@ -172,9 +237,9 @@ public class CompatibilityFilterService {
         return d != null ? d : Set.of();
     }
 
-    /** Returns true if the given DLC name is in the disabled set. Null requirement = base game = never disabled. */
-    private static boolean isDlcDisabled(String dlcRequirement, java.util.Set<String> disabled) {
-        return dlcRequirement != null && disabled.contains(dlcRequirement);
+    /** True if the DLC gate cannot be satisfied with the disabled DLCs. Null gate = base game = never disabled. */
+    private static boolean isDlcDisabled(DlcExpr dlcRequirement, java.util.Set<String> disabled) {
+        return dlcRequirement != null && !dlcRequirement.isAvailable(disabled);
     }
 
     /**
@@ -188,7 +253,10 @@ public class CompatibilityFilterService {
      * Get all player-selectable graphical cultures (shipsets).
      */
     public List<GraphicalCulture> getSelectableShipsets() {
-        return gameDataManager.getGraphicalCultures();
+        var disabled = disabledDlcs();
+        return gameDataManager.getGraphicalCultures().stream()
+                .filter(g -> !isDlcDisabled(g.dlcRequirement(), disabled))
+                .toList();
     }
 
     /**

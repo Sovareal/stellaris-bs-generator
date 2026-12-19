@@ -1,6 +1,10 @@
 package com.stellaris.bsgenerator.extractor;
 
-import com.stellaris.bsgenerator.config.DlcRegistry;
+import com.stellaris.bsgenerator.dlc.DlcCatalog;
+import com.stellaris.bsgenerator.dlc.DlcExpr;
+import com.stellaris.bsgenerator.dlc.DlcRequirementParser;
+import com.stellaris.bsgenerator.swap.NameSwap;
+import com.stellaris.bsgenerator.swap.SwapConditionParser;
 import com.stellaris.bsgenerator.model.Civic;
 import com.stellaris.bsgenerator.model.SecondarySpeciesConfig;
 import com.stellaris.bsgenerator.model.requirement.RequirementBlock;
@@ -17,6 +21,10 @@ import java.util.Objects;
 public class CivicExtractor {
 
     public List<Civic> extract(ClausewitzNode root) {
+        return extract(root, DlcCatalog.fallback());
+    }
+
+    public List<Civic> extract(ClausewitzNode root, DlcCatalog catalog) {
         List<Civic> civics = new ArrayList<>();
 
         for (var node : root.children()) {
@@ -38,25 +46,10 @@ public class CivicExtractor {
                     continue;
                 }
             }
-            // Extract DLC requirement from playable = { host_has_dlc = "..." } (positive form only)
-            String dlcRequirement = null;
-            if (playableNode != null) {
-                String hostDlc = playableNode.childValue("host_has_dlc").orElse(null);
-                if (hostDlc != null) {
-                    dlcRequirement = DlcRegistry.fromHostDlc(hostDlc);
-                }
-                // Also check has_xxx_dlc triggers in the playable block
-                if (dlcRequirement == null) {
-                    for (var child : playableNode.children()) {
-                        if (child.key() != null && child.isLeaf()) {
-                            String mapped = DlcRegistry.fromTrigger(child.key());
-                            if (mapped != null) {
-                                dlcRequirement = mapped;
-                                break;
-                            }
-                        }
-                    }
-                }
+            DlcExpr dlcRequirement = DlcRequirementParser.parse(playableNode, catalog);
+            if (dlcRequirement != null && dlcRequirement.isPureNegation()) {
+                log.debug("Skipping no-DLC-required civic: {}", id);
+                continue;
             }
 
             boolean pickableAtStart = node.childBool("pickable_at_start", true);
@@ -103,11 +96,23 @@ public class CivicExtractor {
                     .orElse(List.of());
 
             civics.add(new Civic(id, potential, possible, pickableAtStart, randomWeight, secondarySpecies,
-                    enforcedTraitIds, requiredShipsetIds, excludedShipsetIds, dlcRequirement));
+                    enforcedTraitIds, requiredShipsetIds, excludedShipsetIds, dlcRequirement,
+                    nameSwaps(node, "swap_type", catalog), TraitBudgetParser.parse(node)));
         }
 
         log.info("Extracted {} civics", civics.size());
         return civics;
+    }
+
+    /** swap_type / advanced_authority_swap blocks that give the entity another display name under some condition. */
+    static List<NameSwap> nameSwaps(ClausewitzNode node, String blockKey, DlcCatalog catalog) {
+        var swaps = new ArrayList<NameSwap>();
+        for (var swap : node.children(blockKey)) {
+            String name = swap.childValue("name").orElse(null);
+            if (name == null) continue;
+            swaps.add(new NameSwap(name, SwapConditionParser.parse(swap.child("trigger").orElse(null), catalog)));
+        }
+        return List.copyOf(swaps);
     }
 
     private static boolean isDlcCheck(String key) {

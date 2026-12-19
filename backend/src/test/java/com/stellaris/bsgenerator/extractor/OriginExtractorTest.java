@@ -58,7 +58,7 @@ class OriginExtractorTest {
         // There should be at least some DLC-gated origins
         // (Not all games have the same DLC, so just check structure)
         for (var origin : dlcOrigins) {
-            assertFalse(origin.dlcRequirement().isBlank(), origin.id() + " DLC requirement should not be blank");
+            assertFalse(origin.dlcRequirement().display().isBlank(), origin.id() + " DLC requirement should not be blank");
         }
     }
 
@@ -104,6 +104,20 @@ class OriginExtractorTest {
         // 4.5 added swap_type = { name = "origin_storm_chasers_nomadic" trigger = { is_nomadic = yes } }
         var stormChasers = origins.stream().filter(o -> o.id().equals("origin_storm_chasers")).findFirst().orElseThrow();
         assertEquals("origin_storm_chasers_nomadic", stormChasers.nomadicNameKey());
+    }
+
+    @Test
+    void selectableOriginsWithZeroRandomWeightAreIncludedAndStoryVariantsAreNot() {
+        // random_weight base = 0 only steers the game's AI; the player can pick these (wiki cross-check 2026-12-18)
+        var ids = origins.stream().map(Origin::id).collect(java.util.stream.Collectors.toSet());
+        for (String id : java.util.List.of("origin_shroud_forged", "origin_primal_calling", "origin_payback",
+                "origin_broken_shackles", "origin_overtuned", "origin_star_slingshot", "origin_imperial_vassal", "origin_scion")) {
+            assertTrue(ids.contains(id), id + " must be generated");
+        }
+        for (String id : java.util.List.of("origin_legendary_leader_death", "origin_legendary_leader_imperial",
+                "origin_legendary_leader_dictatorial")) {
+            assertFalse(ids.contains(id), id + " is a story outcome, not a starting origin");
+        }
     }
 
     @Test

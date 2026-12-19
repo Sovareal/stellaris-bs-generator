@@ -65,7 +65,12 @@ public class EmpireGeneratorService {
     private final CompatibilityFilterService filterService;
     private final RequirementEvaluator evaluator;
 
-    private final Random random = new Random();
+    private Random random = new Random();
+
+    /** Makes generation reproducible (tests, bug reports). Production uses an unseeded random. */
+    void seed(long seed) {
+        this.random = new Random(seed);
+    }
 
     /**
      * Generate a complete random empire.
@@ -73,7 +78,12 @@ public class EmpireGeneratorService {
      * @return a valid GeneratedEmpire
      * @throws GenerationException if no valid combination can be found
      */
-    public GeneratedEmpire generate() {
+    /** The empire so far, up to the point where the origin is picked against it. */
+    private record Draft(boolean nomadic, List<Ethic> ethics, Authority authority, SpeciesArchetype archetype,
+                         String speciesClass, List<Civic> civics, EmpireState state) {}
+
+    /** Steps 0 to 4 of generation: nomadic flag, ethics, authority, species archetype and class, first civics. */
+    private Draft draft() {
         // 0. Decide nomadic before any selection — IS_NOMADIC must be evaluable from the start
         boolean nomadic = shouldGenerateNomadic();
 
@@ -96,16 +106,40 @@ public class EmpireGeneratorService {
         // 4. Pick compatible civics (now with archetype in state)
         List<Civic> civics = pickCivics(state, CIVIC_COUNT);
         state = state.withCivics(toIdSet(civics));
+        return new Draft(nomadic, ethics, authority, archetype, speciesClass, civics, state);
+    }
+
+    public GeneratedEmpire generate() {
+        var draft = draft();
+        boolean nomadic = draft.nomadic();
+        List<Ethic> ethics = draft.ethics();
+        Authority authority = draft.authority();
+        SpeciesArchetype archetype = draft.archetype();
+        String speciesClass = draft.speciesClass();
+        List<Civic> civics = draft.civics();
+        var state = draft.state();
 
         // 5. Pick compatible origin (now with archetype + species class in state)
         Origin origin = pickOrigin(state);
         state = state.withOrigin(origin.id());
+        // Origins with a fixed homeworld (Red Giant, Cosmic Dawn: Volcanic) are checked against civic planet restrictions
+        state = withFixedHomeworld(state, origin);
 
         // 5b. Post-validate civics against origin (some origins restrict civics)
+        int civicSlots = civicSlots(origin);
         if (!civicsStillValid(civics, state)) {
-            civics = pickCivics(state, CIVIC_COUNT);
+            // Start over with the origin known; the rejected civics must not constrain the new picks
+            civics = pickCivics(state.withCivics(Set.of()), civicSlots);
             state = state.withCivics(toIdSet(civics));
         }
+
+        // 5c. Origins that grant civic slots (Great Mosaic: 3 instead of 2) get the extra civics now
+        //     that the origin is known
+        civics = fillCivicSlots(state, civics, civicSlots);
+        state = state.withCivics(toIdSet(civics));
+
+        // 5d. The origin and civics now known grant extra trait points and picks (Overtuned, Natural Design, ...)
+        archetype = TraitBudget.apply(archetype, origin, civics);
 
         // 6. Build enforced-only trait list — random traits start empty; user rolls one by one
         var allEnforcedTraitIds = collectEnforcedTraitIds(origin, civics);
@@ -123,7 +157,7 @@ public class EmpireGeneratorService {
             habPref = homeworld;
             arkshipType = pickArkshipType();
         } else {
-            homeworld = pickHomeworld(origin, traits, speciesClass);
+            homeworld = pickHomeworld(origin, traits, speciesClass, civics);
             habPref = pickHabitabilityPreference(origin, homeworld);
         }
 
@@ -309,6 +343,23 @@ public class EmpireGeneratorService {
         return WeightedRandom.select(compatible, Authority::randomWeight, random);
     }
 
+    /** Civic slots an empire with this origin starts with: 2, plus whatever the origin grants. */
+    static int civicSlots(Origin origin) {
+        return CIVIC_COUNT + Math.max(0, origin.extraCivicSlots());
+    }
+
+    /**
+     * Extends {@code civics} to {@code slots} entries by picking compatible civics for the given
+     * state (which must already contain the origin and the current civics). Returns the list
+     * unchanged when it is already full.
+     */
+    List<Civic> fillCivicSlots(EmpireState state, List<Civic> civics, int slots) {
+        if (civics.size() >= slots) return civics;
+        var filled = new ArrayList<>(civics);
+        filled.addAll(pickCivics(state, slots - civics.size()));
+        return List.copyOf(filled);
+    }
+
     /** Package-private: picks CIVIC_COUNT civics for a given state. Used by RerollService. */
     List<Civic> pickCivicsForState(EmpireState state) {
         return pickCivics(state, CIVIC_COUNT);
@@ -333,148 +384,69 @@ public class EmpireGeneratorService {
         return picked;
     }
 
-    /**
-     * Stratified promotion chances used in {@link #pickOrigin}.
-     *
-     * <p>Three promotion tiers, checked sequentially. Once a tier fires the selection is complete.
-     * <ul>
-     *   <li>Tier 1 — class-restricted: origins requiring a specific species class (cosmic_dawn, mindwardens, fruitful).</li>
-     *   <li>Tier 2 — authority + graphical-culture: hive + biogenesis origins (wilderness). Only fires in hive empire pools.</li>
-     *   <li>Tier 3 — gestalt-exclusive: machine/hive-pool-only origins. Only fires when such origins are in the compatible pool,
-     *       which only happens in machine (~15%) or hive (~15%) empire configs.</li>
-     * </ul>
-     */
-    private static final double CLASS_RESTRICTED_PROMO    = 0.25; // cosmic_dawn / fruitful / mindwardens
-    private static final double AUTH_GRAPHIC_PROMO        = 0.45; // wilderness (hive + biogenesis)
-    private static final double GESTALT_EXCLUSIVE_PROMO   = 0.35; // machine/hive-pool-only origins
+    private static final int ORIGIN_CALIBRATION_SAMPLES = 4000;
+    private static final long ORIGIN_CALIBRATION_SEED = 0x0121_0F7CL;
+
+    /** Calibrated origin weights and the data they were fitted for (origins and DLC settings). */
+    private OriginBalancer.Fit originFit;
+    private String originFitKey;
 
     /**
-     * Per-origin weight overrides for origins that are chronically under-threshold but resist
-     * automated detection (no single detectable positive requirement, or too many civic exclusions).
-     * Checked first in {@link #originRarityWeight} before any category-based logic.
+     * Picks the origin among those compatible with the state. Weights are fitted so that every origin is generated at about
+     * the same rate (see {@link OriginBalancer}), instead of hand tuned promotion tiers.
      */
-    private static final Map<String, Integer> ORIGIN_WEIGHT_OVERRIDES = Map.of(
-            "origin_cybernetic_creed",    6, // spiritualist-only + heavy civic exclusions (3x not enough)
-            "origin_legendary_leader",    6, // auth_dictatorial-only in small pool (4x not enough)
-            "origin_hegemon",             2, // no positive requirements, excluded from xenophobe+egalitarian
-            "origin_synthetic_fertility", 2  // no positive requirements, excluded from spiritualist+many civics
-    );
-
-    /**
-     * Origins that are exclusively available in machine intelligence (~15%) or hive mind (~15%) empire pools.
-     * These need a dedicated promotion tier because they compete with many unrestricted origins in a small pool.
-     */
-    private static final Set<String> GESTALT_EXCLUSIVE_ORIGINS = Set.of(
-            "origin_machine",
-            "origin_void_machines",
-            "origin_ocean_machines",
-            "origin_subterranean_machines",
-            "origin_post_apocalyptic_machines",
-            "origin_arc_welders",
-            "origin_progenitor_hive",
-            "origin_tree_of_life"
-    );
-
     Origin pickOrigin(EmpireState state) {
         var compatible = filterService.getCompatibleOrigins(state);
         if (compatible.isEmpty()) {
             throw new GenerationException("No compatible origins for current state");
         }
-
-        // Tier 1 — class-restricted: origins requiring a specific species class (cosmic_dawn → INF,
-        // mindwardens → MINDWARDEN, fruitful → FUN/PLANT). Species class is chosen before origin,
-        // so the compatible pool is already filtered to only origins matching the current class.
-        // Only fires in biological empire configs where such class-restricted origins exist.
-        var classRestricted = compatible.stream()
-                .filter(o -> collectPossibleCategories(o.possible()).contains(RequirementCategory.SPECIES_CLASS))
-                .toList();
-        if (!classRestricted.isEmpty() && random.nextDouble() < CLASS_RESTRICTED_PROMO) {
-            return classRestricted.get(random.nextInt(classRestricted.size()));
-        }
-
-        // Tier 2 — authority + graphical-culture restricted (e.g., wilderness = hive + biogenesis).
-        // Uses POSITIVE requirement detection: only fires when both authority AND graphical_culture
-        // are hard requirements (must-have), not just negative exclusions.
-        var authGraphicRestricted = compatible.stream()
-                .filter(o -> hasPositiveRequirement(o.possible(), RequirementCategory.AUTHORITY)
-                        && hasPositiveRequirement(o.possible(), RequirementCategory.GRAPHICAL_CULTURE))
-                .toList();
-        if (!authGraphicRestricted.isEmpty() && random.nextDouble() < AUTH_GRAPHIC_PROMO) {
-            return authGraphicRestricted.get(random.nextInt(authGraphicRestricted.size()));
-        }
-
-        // Tier 3 — gestalt-exclusive: origins that only exist in machine or hive empire pools.
-        // Only fires when such origins are in the compatible pool (i.e., only in machine/hive empires).
-        // This ensures machine variants and hive-specific origins aren't buried by the large unrestricted pool.
-        var gestaltExclusive = compatible.stream()
-                .filter(o -> GESTALT_EXCLUSIVE_ORIGINS.contains(o.id()))
-                .toList();
-        if (!gestaltExclusive.isEmpty() && random.nextDouble() < GESTALT_EXCLUSIVE_PROMO) {
-            return gestaltExclusive.get(random.nextInt(gestaltExclusive.size()));
-        }
-
-        // General pool: rarity-weighted by restriction breadth.
-        return WeightedRandom.select(compatible, this::originRarityWeight, random);
+        var weights = originFit().weights();
+        return WeightedRandom.select(compatible, o -> weights.getOrDefault(o.id(), 1000), random);
     }
 
-    /**
-     * Computes a rarity weight for the general-pool path in {@link #pickOrigin}.
-     * Only POSITIVE requirements (must-have restrictions) are used for boosting —
-     * negative boilerplate exclusions (NOT hive_mind, NOT MACHINE, etc.) are ignored to
-     * prevent pool inflation from common boilerplate.
-     *
-     * <p>Weight table (highest precedence first):
-     * <ul>
-     *   <li>5x — gestalt-exclusive set: machine/hive-pool-only origins (tier 3 promotion also covers these)</li>
-     *   <li>4x — species-class required (positive): cosmic_dawn→INF, fruitful→FUN/PLANT</li>
-     *   <li>4x — authority + graphical-culture required (positive): wilderness (hive+biogenesis); tier 2 also covers</li>
-     *   <li>4x — authority required (positive): legendary_leader→dictatorial</li>
-     *   <li>3x — ethics required (positive): cybernetic_creed→spiritualist, mechanists→materialist, shroudwalker/unplugged→spiritualist/militarist</li>
-     *   <li>2x — archetype required (positive, non-machine): origin_lithoid (LITHOID archetype) — in ~50% regular pools</li>
-     *   <li>1x — no positive requirement (unrestricted or only negative exclusions)</li>
-     * </ul>
-     */
-    private int originRarityWeight(Origin origin) {
-        boolean classRestricted   = collectPossibleCategories(origin.possible()).contains(RequirementCategory.SPECIES_CLASS);
-        boolean positiveArchetype = hasPositiveRequirement(origin.possible(), RequirementCategory.SPECIES_ARCHETYPE);
-        boolean positiveAuthority = hasPositiveRequirement(origin.possible(), RequirementCategory.AUTHORITY);
-        boolean positiveGraphic   = hasPositiveRequirement(origin.possible(), RequirementCategory.GRAPHICAL_CULTURE);
-        boolean ethicsRestricted  = hasPositiveRequirement(origin.possible(), RequirementCategory.ETHICS);
-
-        // Per-origin overrides for chronically under-threshold origins.
-        var override = ORIGIN_WEIGHT_OVERRIDES.get(origin.id());
-        if (override != null) return override;
-
-        // Gestalt-exclusive origins appear only in machine (~15%) or hive (~15%) pools.
-        // Tier 3 also boosts these; the 5x fallback covers the 65% of cases tier 3 doesn't fire.
-        if (GESTALT_EXCLUSIVE_ORIGINS.contains(origin.id()))  return 5;
-        if (classRestricted)                                   return 4;
-        if (positiveAuthority && positiveGraphic)              return 4;
-        if (positiveAuthority)                                 return 4; // dictatorial/machine/hive required
-        if (ethicsRestricted)                                  return 3; // spiritualist/materialist/militarist required
-        if (positiveArchetype)                                 return 2; // LITHOID required — in 50% of regular pools
-        return 1;
+    /** Calibrates in the background as soon as game data is ready, so the first Generate does not wait for it. */
+    @org.springframework.context.event.EventListener
+    void onGameDataLoaded(com.stellaris.bsgenerator.parser.cache.GameDataLoadedEvent event) {
+        var thread = new Thread(() -> {
+            try {
+                originFit();
+            } catch (RuntimeException e) {
+                log.warn("Origin calibration failed, it will run on the first generation: {}", e.getMessage());
+            }
+        }, "origin-calibration");
+        thread.setDaemon(true);
+        thread.start();
     }
 
-    /**
-     * Returns true if the given category in the block has at least one POSITIVE requirement —
-     * a {@link Requirement.Value} (exact match) or {@link Requirement.Or} (any-of match).
-     * Pure NOT/NOR exclusions (boilerplate like "NOT hive_mind", "NOT MACHINE") return false.
-     */
-    private boolean hasPositiveRequirement(RequirementBlock block, RequirementCategory category) {
-        if (block == null) return false;
-        var reqs = block.categories().getOrDefault(category, List.of());
-        return reqs.stream().anyMatch(r -> r instanceof Requirement.Value || r instanceof Requirement.Or);
-    }
-
-    /** Collects all RequirementCategory keys present in a possible/potential block (including cross-category OR branches). */
-    private Set<RequirementCategory> collectPossibleCategories(RequirementBlock block) {
-        if (block == null) return Set.of();
-        var cats = new HashSet<>(block.categories().keySet());
-        for (var orBranch : block.crossCategoryOrs()) {
-            cats.addAll(orBranch.keySet());
+    /** The fitted origin weights, recalibrated when the game data or the DLC settings change. */
+    synchronized OriginBalancer.Fit originFit() {
+        String key = filterService.originPoolKey();
+        if (originFit == null || !key.equals(originFitKey)) {
+            originFit = calibrateOrigins();
+            originFitKey = key;
         }
-        return cats;
+        return originFit;
+    }
+
+    private OriginBalancer.Fit calibrateOrigins() {
+        long start = System.currentTimeMillis();
+        Random saved = random;
+        random = new Random(ORIGIN_CALIBRATION_SEED);   // deterministic and independent of the user's random stream
+        var sets = new ArrayList<List<String>>();
+        try {
+            for (int i = 0; i < ORIGIN_CALIBRATION_SAMPLES; i++) {
+                try {
+                    sets.add(filterService.getCompatibleOrigins(draft().state()).stream().map(Origin::id).toList());
+                } catch (GenerationException ignored) {
+                    // an unreachable configuration contributes nothing
+                }
+            }
+        } finally {
+            random = saved;
+        }
+        var fit = OriginBalancer.fit(sets);
+        log.info("Calibrated origin weights from {} sampled empires in {} ms", sets.size(), System.currentTimeMillis() - start);
+        return fit;
     }
 
     private SpeciesArchetype pickArchetype(EmpireState state) {
@@ -566,24 +538,26 @@ public class EmpireGeneratorService {
     /** Cold planet types that Infernal species cannot inhabit. */
     private static final Set<String> INF_REMOVED_PLANETS = Set.of("pc_arctic", "pc_alpine", "pc_tundra");
 
-    PlanetClass pickHomeworld(Origin origin, List<SpeciesTrait> traits, String speciesClass) {
+    /** The planet class an origin fixes for the homeworld, or null if the homeworld is picked. */
+    static String fixedHomeworldOf(Origin origin) {
+        return ORIGIN_FIXED_PLANETS.get(origin.id());
+    }
+
+    /** The state with the origin's fixed homeworld class, if it has one. */
+    static EmpireState withFixedHomeworld(EmpireState state, Origin origin) {
+        String fixed = fixedHomeworldOf(origin);
+        return fixed != null ? state.withHomeworldClass(fixed) : state.withHomeworldClass(null);
+    }
+
+    PlanetClass pickHomeworld(Origin origin, List<SpeciesTrait> traits, String speciesClass, List<Civic> civics) {
         String fixedPlanet = ORIGIN_FIXED_PLANETS.get(origin.id());
         if (fixedPlanet != null) {
             return new PlanetClass(fixedPlanet, "fixed");
         }
 
-        var planets = new ArrayList<>(filterService.getHabitablePlanetClasses());
-
-        // Infernal species: add volcanic, remove cold worlds
-        if ("INF".equals(speciesClass)) {
-            if (planets.stream().noneMatch(p -> "pc_volcanic".equals(p.id()))) {
-                planets.add(new PlanetClass("pc_volcanic", "volcanic"));
-            }
-            planets.removeIf(p -> INF_REMOVED_PLANETS.contains(p.id()));
-        }
-
         // Constrain by trait allowed_planet_classes (e.g., Aquatic → pc_ocean only)
         Set<String> traitPlanetRestriction = collectTraitPlanetClasses(traits);
+        var planets = pickableHomeworlds(origin, speciesClass, civics);
         if (!traitPlanetRestriction.isEmpty()) {
             planets = new ArrayList<>(planets.stream()
                     .filter(p -> traitPlanetRestriction.contains(p.id()))
@@ -591,9 +565,53 @@ public class EmpireGeneratorService {
         }
 
         if (planets.isEmpty()) {
-            throw new GenerationException("No habitable planet classes available");
+            throw new GenerationException("No habitable planet classes available (origin " + origin.id() + ", species class " + speciesClass
+                    + ", trait planet classes " + traitPlanetRestriction + ", civics " + civics.stream().map(Civic::id).toList() + ")");
         }
         return planets.get(random.nextInt(planets.size()));
+    }
+
+    /**
+     * Planet classes a homeworld can be picked from before trait restrictions: the habitable classes (Infernal
+     * species trade cold worlds for Volcanic) that origin and civics allow.
+     */
+    List<PlanetClass> pickableHomeworlds(Origin origin, String speciesClass, List<Civic> civics) {
+        var planets = new ArrayList<>(filterService.getHabitablePlanetClasses());
+        if ("INF".equals(speciesClass)) {
+            if (planets.stream().noneMatch(p -> "pc_volcanic".equals(p.id()))) {
+                planets.add(new PlanetClass("pc_volcanic", "volcanic"));
+            }
+            planets.removeIf(p -> INF_REMOVED_PLANETS.contains(p.id()));
+        }
+        // Civics and origin may forbid classes (Agrarian Idyll, Catalytic Processing, Tree of Life: no Volcanic homeworld)
+        planets.removeIf(p -> !PlanetClassRules.allows(origin, civics, p.id()));
+        return planets;
+    }
+
+    /** Planet classes only arks and habitats offer. */
+    private static final Set<String> SPACE_BORNE_CLASSES = Set.of("pc_ark", "pc_habitat");
+
+    /**
+     * Whether a trait can be added without leaving the empire without a possible homeworld. A trait with
+     * allowed_planet_classes (Aquatic: Ocean; Terraphobic: Ark and Habitat) needs a homeworld in its classes
+     * that every other trait, the origin and the civics also accept.
+     *
+     * Origins with a fixed homeworld and nomadic empires override the classes of ordinary traits (Anglers
+     * enforce Aquatic on a Gaia start in the game), so there only traits bound to arks and habitats are
+     * checked: Terraphobic needs the Ark or Habitat start the game demands.
+     */
+    boolean traitFitsHomeworld(SpeciesTrait candidate, List<SpeciesTrait> current, Origin origin,
+                               String speciesClass, List<Civic> civics, boolean nomadic) {
+        if (candidate.allowedPlanetClasses().isEmpty()) return true;
+        String fixed = nomadic ? "pc_ark" : fixedHomeworldOf(origin);
+        if (fixed != null) {
+            return !SPACE_BORNE_CLASSES.containsAll(candidate.allowedPlanetClasses())
+                    || candidate.allowedPlanetClasses().contains(fixed);
+        }
+        var combined = new ArrayList<>(current);
+        combined.add(candidate);
+        Set<String> restriction = restrictionOf(combined);
+        return pickableHomeworlds(origin, speciesClass, civics).stream().anyMatch(p -> restriction.contains(p.id()));
     }
 
     /**
@@ -629,6 +647,15 @@ public class EmpireGeneratorService {
      * If multiple traits restrict planet classes, the homeworld must satisfy ALL of them.
      */
     Set<String> collectTraitPlanetClasses(List<SpeciesTrait> traits) {
+        return traits.stream().anyMatch(t -> !t.allowedPlanetClasses().isEmpty()) ? restrictionOf(traits) : Set.of();
+    }
+
+    /**
+     * The classes every restricting trait accepts. Unlike {@link #collectTraitPlanetClasses} an empty result means
+     * the traits contradict each other (no class left), and a list without restricting traits returns an empty set
+     * too, so callers must check for restricting traits first.
+     */
+    private static Set<String> restrictionOf(List<SpeciesTrait> traits) {
         Set<String> result = null;
         for (var trait : traits) {
             if (!trait.allowedPlanetClasses().isEmpty()) {
@@ -775,7 +802,7 @@ public class EmpireGeneratorService {
 
     private boolean civicsStillValid(List<Civic> civics, EmpireState state) {
         for (var civic : civics) {
-            if (!evaluator.evaluateBoth(civic.potential(), civic.possible(), state)) {
+            if (!evaluator.evaluateBoth(civic.potential(), civic.possible(), state.withCivicsDecided())) {
                 return false;
             }
         }
