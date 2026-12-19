@@ -8,7 +8,6 @@ import com.stellaris.bsgenerator.parser.cache.ParsedDataCache;
 import com.stellaris.bsgenerator.parser.config.ParserProperties;
 import com.stellaris.bsgenerator.parser.loader.GameFileService;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.io.TempDir;
@@ -102,34 +101,48 @@ class WikiExclusionPairsStressTest {
             "origin_broken_shackles", "origin_life_seeded", "origin_tree_of_life");
 
     /**
-     * KNOWN GAP (wiki cross-check 2026-12-18, see ISSUES.md #1): RequirementBlockParser ignores preferred_planet_class.
-     * Measures how often it happens; opt in with WIKI_VOLCANIC_MEASURE=1 (and WIKI_STRESS_N). Remove the opt-in when fixed.
+     * Wiki cross-check 2026-12-18 (ISSUES.md): civics and origins forbid some homeworld classes (preferred_planet_class,
+     * no Volcanic homeworld for Agrarian Idyll, Catalytic Processing, Anglers, Tree of Life and others). Before the
+     * fix 0.054 percent of 100000 empires broke it (Infernal species only). The invariant is checked for every
+     * generated empire and after every reroll that can change civics, origin or homeworld.
      */
-    @EnabledIfEnvironmentVariable(named = "WIKI_VOLCANIC_MEASURE", matches = "1")
     @Test
-    void volcanicHomeworldIsNeverCombinedWithCivicsAndOriginsThatForbidIt() {
+    void homeworldIsAlwaysAllowedByOriginAndCivics() {
+        int n = Integer.parseInt(System.getenv().getOrDefault("WIKI_STRESS_N", "20000"));
         var violations = new TreeMap<String, Integer>();
-        int n = Integer.parseInt(System.getenv().getOrDefault("WIKI_STRESS_N", "6000"));
-        int restricted = 0, infernal = 0, volcanicHome = 0, violating = 0;
+        int restricted = 0;
         for (int i = 0; i < n; i++) {
             var e = generator.generate();
-            var ids = new HashSet<String>();
-            e.civics().forEach(c -> ids.add(c.id()));
-            ids.add(e.origin().id());
-            ids.retainAll(NO_VOLCANIC);
-            boolean volcanic = "pc_volcanic".equals(e.homeworld().id()) || "pc_volcanic".equals(e.habitabilityPreference().id());
-            if ("INF".equals(e.speciesClass())) infernal++;
-            if (volcanic) volcanicHome++;
-            if (!ids.isEmpty()) restricted++;
-            if (!ids.isEmpty() && volcanic) {
-                violating++;
-                violations.merge(ids + " class=" + e.speciesClass() + " home=" + e.homeworld().id() + " pref=" + e.habitabilityPreference().id(), 1, Integer::sum);
+            if (!e.nomadic()) {
+                var ids = new HashSet<String>();
+                e.civics().forEach(c -> ids.add(c.id()));
+                ids.add(e.origin().id());
+                ids.retainAll(NO_VOLCANIC);
+                if (!ids.isEmpty()) restricted++;
+                checkHomeworld(e, "generated", violations);
+            }
+            if (i % 4 == 0) {
+                for (var cat : List.of(RerollCategory.CIVIC1, RerollCategory.CIVIC2, RerollCategory.ORIGIN,
+                        RerollCategory.AUTHORITY, RerollCategory.HOMEWORLD, RerollCategory.NOMADIC)) {
+                    try {
+                        var updated = rerollService.reroll(new GenerationSession(e), cat);
+                        if (!updated.nomadic()) checkHomeworld(updated, "reroll " + cat, violations);
+                    } catch (GenerationException | IllegalArgumentException | IllegalStateException ignored) {
+                        // no alternative available: fine
+                    }
+                }
             }
         }
-        System.out.printf("VOLCANIC: n=%d infernal=%d (%.2f%%) volcanicHomeworldOrPref=%d (%.2f%%) withRestrictedCivicOrOrigin=%d (%.2f%%) VIOLATING=%d (%.3f%%)%n",
-                n, infernal, 100.0 * infernal / n, volcanicHome, 100.0 * volcanicHome / n, restricted, 100.0 * restricted / n, violating, 100.0 * violating / n);
-        violations.forEach((k, v) -> System.out.println("VOLCANIC VIOLATION " + v + "x " + k));
-        assertTrue(violations.isEmpty(), "volcanic homeworld/preference with a civic or origin that forbids it: " + violations);
+        System.out.println("HOMEWORLD RULES: n=" + n + " empires with a restricted civic/origin=" + restricted + " violations=" + violations);
+        assertTrue(violations.isEmpty(), "homeworld not allowed by origin and civics: " + violations);
+    }
+
+    private static void checkHomeworld(GeneratedEmpire e, String how, Map<String, Integer> violations) {
+        if (!PlanetClassRules.allows(e.origin(), e.civics(), e.homeworld().id())) {
+            var ids = new ArrayList<String>();
+            e.civics().forEach(c -> ids.add(c.id()));
+            violations.merge(how + " " + e.origin().id() + ids + " home=" + e.homeworld().id(), 1, Integer::sum);
+        }
     }
 
     @Test

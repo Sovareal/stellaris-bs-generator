@@ -128,6 +128,7 @@ public class RerollService {
                 .withSpeciesArchetype(empire.speciesArchetype().id())
                 .withSpeciesClass(empire.speciesClass())
                 .withOrigin(empire.origin().id())
+                .withHomeworldClass(homeworldClassOf(empire))
                 .withNomadic(empire.nomadic());
         var compatible = filterService.getCompatibleAuthorities(state).stream()
                 .filter(a -> !a.id().equals(empire.authority().id()))
@@ -192,7 +193,7 @@ public class RerollService {
         var hw = rederiveHomeworldIfConstraintChanged(
                 empire.origin(), empire.speciesClass(),
                 empire.speciesTraits(), newTraits,
-                empire.homeworld(), empire.habitabilityPreference());
+                empire.homeworld(), empire.habitabilityPreference(), finalCivics);
 
         return copyWith(empire, b -> {
             b.authority = newAuth;
@@ -222,6 +223,11 @@ public class RerollService {
         throw new GenerationException("Could not switch gestalt type to " + targetAuthId);
     }
 
+    /** The homeworld class of the empire; null for nomadic arkships. */
+    private static String homeworldClassOf(GeneratedEmpire empire) {
+        return empire.nomadic() || empire.homeworld() == null ? null : empire.homeworld().id();
+    }
+
     private GeneratedEmpire rerollCivic(GeneratedEmpire empire, int index) {
         if (index >= empire.civics().size()) {
             throw new IllegalArgumentException("This empire has no civic slot " + (index + 1));
@@ -237,6 +243,7 @@ public class RerollService {
                 .withSpeciesClass(empire.speciesClass())
                 .withCivics(otherCivicIds)
                 .withOrigin(empire.origin().id())
+                .withHomeworldClass(homeworldClassOf(empire))
                 .withNomadic(empire.nomadic());
 
         var compatible = filterService.getCompatibleCivics(state).stream()
@@ -262,7 +269,7 @@ public class RerollService {
         var hw = rederiveHomeworldIfConstraintChanged(
                 empire.origin(), empire.speciesClass(),
                 empire.speciesTraits(), newTraits,
-                empire.homeworld(), empire.habitabilityPreference());
+                empire.homeworld(), empire.habitabilityPreference(), civicsList);
 
         return copyWith(empire, b -> {
             b.civics = civicsList;
@@ -305,6 +312,7 @@ public class RerollService {
                 .withSpeciesClass(empire.speciesClass())
                 .withNomadic(empire.nomadic())
                 .withOrigin(newOrigin.id());
+        stateForCivics = EmpireGeneratorService.withFixedHomeworld(stateForCivics, newOrigin);
         var newCivics = adjustCivicSlots(empire.civics(), newOrigin, stateForCivics);
         var stateWithOrigin = stateForCivics.withCivics(toCivicIds(newCivics));
 
@@ -319,7 +327,7 @@ public class RerollService {
         var newLeaderTraits = generatorService.pickLeaderTraits(empire.leaderClass(), stateWithOrigin);
 
         // Regenerate homeworld and hab pref: origin change affects fixed planets (e.g., Void Dwellers → Habitat)
-        var newHomeworld = generatorService.pickHomeworld(newOrigin, newTraits, empire.speciesClass());
+        var newHomeworld = generatorService.pickHomeworld(newOrigin, newTraits, empire.speciesClass(), newCivics);
         var newHabPref = generatorService.pickHabitabilityPreference(newOrigin, newHomeworld);
 
         return copyWith(empire, b -> {
@@ -385,7 +393,7 @@ public class RerollService {
             habPref = homeworld;
             arkshipType = generatorService.pickArkshipType();
         } else {
-            homeworld = generatorService.pickHomeworld(newOrigin, newTraits, empire.speciesClass());
+            homeworld = generatorService.pickHomeworld(newOrigin, newTraits, empire.speciesClass(), newCivics);
             habPref = generatorService.pickHabitabilityPreference(newOrigin, homeworld);
             arkshipType = null;
         }
@@ -541,7 +549,7 @@ public class RerollService {
         var hw = rederiveHomeworldIfConstraintChanged(
                 empire.origin(), empire.speciesClass(),
                 currentTraits, newTraitList,
-                empire.homeworld(), empire.habitabilityPreference());
+                empire.homeworld(), empire.habitabilityPreference(), empire.civics());
 
         var updated = copyWith(empire, b -> {
             b.speciesTraits = newTraitList;
@@ -643,7 +651,7 @@ public class RerollService {
         var hw = rederiveHomeworldIfConstraintChanged(
                 empire.origin(), empire.speciesClass(),
                 empire.speciesTraits(), newTraitList,
-                empire.homeworld(), empire.habitabilityPreference());
+                empire.homeworld(), empire.habitabilityPreference(), empire.civics());
 
         var updated = copyWith(empire, b -> {
             b.speciesTraits = newTraitList;
@@ -911,7 +919,7 @@ public class RerollService {
         var hw = rederiveHomeworldIfConstraintChanged(
                 empire.origin(), empire.speciesClass(),
                 empire.speciesTraits(), finalTraits,
-                empire.homeworld(), empire.habitabilityPreference());
+                empire.homeworld(), empire.habitabilityPreference(), empire.civics());
 
         var updated = copyWith(empire, b -> {
             b.speciesTraits = finalTraits;
@@ -948,6 +956,11 @@ public class RerollService {
                     .filter(p -> traitPlanetRestriction.contains(p.id()))
                     .toList());
         }
+
+        // Civics and origin may forbid classes (no Volcanic homeworld with Agrarian Idyll, Tree of Life, ...)
+        planets = new ArrayList<>(planets.stream()
+                .filter(p -> PlanetClassRules.allows(empire.origin(), empire.civics(), p.id()))
+                .toList());
 
         if (planets.isEmpty()) {
             throw new GenerationException("No alternative homeworld planets available");
@@ -1013,12 +1026,14 @@ public class RerollService {
     private HomeworldDerivation rederiveHomeworldIfConstraintChanged(
             Origin origin, String speciesClass,
             List<SpeciesTrait> oldTraits, List<SpeciesTrait> newTraits,
-            PlanetClass currentHomeworld, PlanetClass currentHabPref) {
+            PlanetClass currentHomeworld, PlanetClass currentHabPref, List<Civic> civics) {
+        // keep the homeworld while the trait restrictions are unchanged and origin and civics still accept it
         if (generatorService.collectTraitPlanetClasses(newTraits)
-                .equals(generatorService.collectTraitPlanetClasses(oldTraits))) {
+                .equals(generatorService.collectTraitPlanetClasses(oldTraits))
+                && PlanetClassRules.allows(origin, civics, currentHomeworld.id())) {
             return new HomeworldDerivation(currentHomeworld, currentHabPref);
         }
-        var hw = generatorService.pickHomeworld(origin, newTraits, speciesClass);
+        var hw = generatorService.pickHomeworld(origin, newTraits, speciesClass, civics);
         return new HomeworldDerivation(hw, generatorService.pickHabitabilityPreference(origin, hw));
     }
 

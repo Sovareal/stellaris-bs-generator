@@ -76,6 +76,11 @@ public class CompatibilityFilterService {
         return true;
     }
 
+    /** Changes whenever the origin pool changes (game data reload, DLC settings); keys cached origin balancing. */
+    public String originPoolKey() {
+        return System.identityHashCode(gameDataManager.getOrigins()) + ":" + disabledDlcs().hashCode();
+    }
+
     /** True if the id is a civic definition of the loaded game data (used to pick a swapped civic's icon). */
     public boolean isCivicId(String id) {
         return gameDataManager.getCivics().stream().anyMatch(c -> c.id().equals(id));

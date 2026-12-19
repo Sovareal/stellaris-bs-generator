@@ -67,6 +67,17 @@ public class GameDataManager {
         this.iconService = iconService;
     }
 
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setEventPublisher(org.springframework.context.ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
+    }
+
+    private void publishLoaded() {
+        if (eventPublisher != null) eventPublisher.publishEvent(new GameDataLoadedEvent());
+    }
+
     /** DLC knowledge derived from the game files; never null (hardcoded fallback until the first load). */
     @Getter private volatile DlcCatalog dlcCatalog = DlcCatalog.fallback();
     @Getter private GameVersion gameVersion;
@@ -99,6 +110,7 @@ public class GameDataManager {
             loadGameData(false);
             dataStatus = DataStatus.READY;
             dataError = null;
+            publishLoaded();
             if (iconService != null) {
                 iconService.warmCacheAsync();
             }
@@ -162,6 +174,7 @@ public class GameDataManager {
             loadGameData(true);
             dataStatus = DataStatus.READY;
             dataError = null;
+            publishLoaded();
         } catch (Exception e) {
             dataStatus = DataStatus.ERROR;
             dataError = e.getMessage();

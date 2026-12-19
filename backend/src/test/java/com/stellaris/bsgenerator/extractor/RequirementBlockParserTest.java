@@ -27,6 +27,18 @@ class RequirementBlockParserTest {
     }
 
     @Test
+    void preferredPlanetClassIsParsedAsPlanetClassRequirement() {
+        // preferred_planet_class = { NOT = { text = does_not_have_volcanic_homeworld value = pc_volcanic } }
+        var node = ClausewitzNode.block("possible", List.of(
+                ClausewitzNode.block("preferred_planet_class", List.of(
+                        ClausewitzNode.block("NOT", List.of(
+                                ClausewitzNode.leaf("text", "does_not_have_volcanic_homeworld"),
+                                ClausewitzNode.leaf("value", "pc_volcanic")))))));
+        var reqs = RequirementBlockParser.parse(node).get(RequirementCategory.PLANET_CLASS);
+        assertEquals(List.of(new Requirement.Not("pc_volcanic")), reqs);
+    }
+
+    @Test
     void notWithOneValueStaysNot() {
         var node = ClausewitzNode.block("possible", List.of(
                 ClausewitzNode.block("civics", List.of(
