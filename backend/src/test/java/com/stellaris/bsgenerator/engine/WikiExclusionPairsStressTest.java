@@ -8,7 +8,7 @@ import com.stellaris.bsgenerator.parser.cache.ParsedDataCache;
 import com.stellaris.bsgenerator.parser.config.ParserProperties;
 import com.stellaris.bsgenerator.parser.loader.GameFileService;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.io.TempDir;
@@ -101,25 +101,34 @@ class WikiExclusionPairsStressTest {
             "civic_corporate_catalytic_processing", "civic_corporate_anglers", "origin_wilderness", "origin_primal_calling",
             "origin_broken_shackles", "origin_life_seeded", "origin_tree_of_life");
 
-    @Disabled("KNOWN GAP (wiki cross-check 2026-12-18, see ISSUES.md): RequirementBlockParser ignores preferred_planet_class, "
-            + "so ~0.4% of empires with these civics/origins get a Volcanic homeworld. Enable when the gap is fixed.")
+    /**
+     * KNOWN GAP (wiki cross-check 2026-12-18, see ISSUES.md #1): RequirementBlockParser ignores preferred_planet_class.
+     * Measures how often it happens; opt in with WIKI_VOLCANIC_MEASURE=1 (and WIKI_STRESS_N). Remove the opt-in when fixed.
+     */
+    @EnabledIfEnvironmentVariable(named = "WIKI_VOLCANIC_MEASURE", matches = "1")
     @Test
     void volcanicHomeworldIsNeverCombinedWithCivicsAndOriginsThatForbidIt() {
         var violations = new TreeMap<String, Integer>();
-        int checked = 0;
-        for (int i = 0; i < 6000; i++) {
+        int n = Integer.parseInt(System.getenv().getOrDefault("WIKI_STRESS_N", "6000"));
+        int restricted = 0, infernal = 0, volcanicHome = 0, violating = 0;
+        for (int i = 0; i < n; i++) {
             var e = generator.generate();
             var ids = new HashSet<String>();
             e.civics().forEach(c -> ids.add(c.id()));
             ids.add(e.origin().id());
             ids.retainAll(NO_VOLCANIC);
-            if (ids.isEmpty()) continue;
-            checked++;
-            if ("pc_volcanic".equals(e.homeworld().id()) || "pc_volcanic".equals(e.habitabilityPreference().id())) {
-                violations.merge(ids + " home=" + e.homeworld().id() + " pref=" + e.habitabilityPreference().id(), 1, Integer::sum);
+            boolean volcanic = "pc_volcanic".equals(e.homeworld().id()) || "pc_volcanic".equals(e.habitabilityPreference().id());
+            if ("INF".equals(e.speciesClass())) infernal++;
+            if (volcanic) volcanicHome++;
+            if (!ids.isEmpty()) restricted++;
+            if (!ids.isEmpty() && volcanic) {
+                violating++;
+                violations.merge(ids + " class=" + e.speciesClass() + " home=" + e.homeworld().id() + " pref=" + e.habitabilityPreference().id(), 1, Integer::sum);
             }
         }
-        System.out.println("VOLCANIC: restricted empires checked=" + checked + " violations=" + violations);
+        System.out.printf("VOLCANIC: n=%d infernal=%d (%.2f%%) volcanicHomeworldOrPref=%d (%.2f%%) withRestrictedCivicOrOrigin=%d (%.2f%%) VIOLATING=%d (%.3f%%)%n",
+                n, infernal, 100.0 * infernal / n, volcanicHome, 100.0 * volcanicHome / n, restricted, 100.0 * restricted / n, violating, 100.0 * violating / n);
+        violations.forEach((k, v) -> System.out.println("VOLCANIC VIOLATION " + v + "x " + k));
         assertTrue(violations.isEmpty(), "volcanic homeworld/preference with a civic or origin that forbids it: " + violations);
     }
 

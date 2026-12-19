@@ -456,7 +456,9 @@ for pg, lst in page_rows.items():
         w, a_ = wikiopp.get(tr["id"], set()), appopp.get(tr["id"], set())
         # traits that are never rolled (randomized = no, e.g. Invasive Species with 53 opposites) are not comparable noise;
         # same-named lithoid/biological variants count as one trait
-        a_ = {x for x in a_ if randomized_of.get(x, True)}
+        # hub traits with dozens of opposites (Invasive Species) are noise on both sides
+        a_ = {x for x in a_ if len(appopp.get(x, ())) <= 20}
+        w = {x for x in w if len(appopp.get(x, ())) <= 20}
         wn, an = {nm[x] for x in w}, {nm[x] for x in a_}
         wn.discard(tr["name"]); an.discard(tr["name"])
         if wn != an and w:

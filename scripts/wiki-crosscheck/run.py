@@ -3,6 +3,7 @@
   plan    --revs "Origin:123;Civics:456;..."   which wiki pages changed since the last run (revision ids), so only
                                                those are re-read in the browser; unchanged pages come from the cache
   ingest  <persisted-result.json> ...          merge fetched chunks into the cache, verify completeness, remember revisions
+  accept  --match REGEX --reason TEXT [--section S] [--prune]   record reviewed differences in the baseline
   check   [--full] [--baseline-init]           dump what the app extracts (--full), compare with the cached pages,
                                                classify against known_differences.json and print ONLY what is new;
                                                --full also runs the wiki exclusion pair stress test
@@ -81,6 +82,38 @@ def cmd_ingest(args):
     return 0 if ok else 1
 
 
+def cmd_accept(args):
+    """accept --match REGEX --reason TEXT [--section S] [--prune]: move matching current differences (new or open) into the
+    accepted baseline with a reason (for example verified in game); --prune drops baseline entries that no longer appear."""
+    def opt(name):
+        return args[args.index(name) + 1] if name in args else None
+    res = load(os.path.join(WORK, "compare.json"), None)
+    if res is None:
+        print("run check first")
+        return 1
+    known = load(KNOWN, {"accepted": {}, "open": {}, "ignored_pairs": {}})
+    rx = re.compile(opt("--match") or "$^")
+    moved = 0
+    for i in res["items"]:
+        k = f"{i['section']}|{i['line']}"
+        if opt("--section") and i["section"] != opt("--section"):
+            continue
+        if rx.search(i["line"]) and k not in known["accepted"]:
+            known["open"].pop(k, None)
+            known["accepted"][k] = opt("--reason") or "reviewed"
+            moved += 1
+    pruned = 0
+    if "--prune" in args:
+        current = {f"{i['section']}|{i['line']}" for i in res["items"]}
+        for bucket in ("accepted", "open"):
+            for k in [k for k in known[bucket] if k not in current]:
+                del known[bucket][k]
+                pruned += 1
+    save(KNOWN, known)
+    print(f"accepted {moved}, pruned {pruned}")
+    return 0
+
+
 def gradle(args, env_extra=None, timeout=1800):
     exe = os.path.join(REPO, "gradlew.bat" if os.name == "nt" else "gradlew")
     env = dict(os.environ, **(env_extra or {}))
@@ -90,6 +123,7 @@ def gradle(args, env_extra=None, timeout=1800):
 
 # rules used only when creating the baseline: differences tied to tracked open issues
 OPEN_RULES = [
+    (lambda sec, line: "Payback" in line and "Scorched" in line, "ISSUES #5 pending in-game check: Scorched World Heralds + Payback"),
     (lambda sec, line: "Volcanic" in line, "ISSUES #1 volcanic homeworld"),
     (lambda sec, line: sec == "origins" and "on wiki, NOT in app" in line and any(n in line for n in (
         "Shroud-Forged", "Primal Calling", "Payback", "Broken Shackles", "Overtuned", "Slingshot", "Imperial Fiefdom", "Scion")),
@@ -182,7 +216,7 @@ def cmd_check(args):
 
 if __name__ == "__main__":
     cmd, rest = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
-    fn = {"plan": cmd_plan, "ingest": cmd_ingest, "check": cmd_check}.get(cmd)
+    fn = {"plan": cmd_plan, "ingest": cmd_ingest, "check": cmd_check, "accept": cmd_accept}.get(cmd)
     if not fn:
         print(__doc__)
         sys.exit(2)
