@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DLC filtering now covers species traits and shipsets, understands content that needs any of several DLCs (for example Shared Burden), and no longer loses the Megacorp requirement of several 4.6 civics
 - DLC names in saved settings that differed from the game's names (Machine Age, The Shroud, First Contact) are migrated, so those DLC toggles now filter correctly
 - An unknown DLC or DLC check in the game files can no longer stop the app or silently disable filtering
+- The species trait budget now counts what origins and civics grant: Overtuned (+2 points, +1 pick), Evolutionary Predators (+1 pick) and Natural Design (+2 points, +2 picks); changing or rerolling them keeps traits within the new budget
 - The homeworld planet class now respects civics and origins that forbid it (for example no Volcanic homeworld with Agrarian Idyll, Catalytic Processing, Anglers or Tree of Life); about 1 in 2000 empires used to break this
 - Civics are now checked against the restrictions declared by the other side: Lost Makers can no longer end up with Machine Servitor, Assimilator or Terminator, Megacity Architects and Warmongers exclude the civics the game lists as incompatible, and corporate civics are no longer offered to non-corporate empires
 - Exclusions the game declares as one block listing several civics were only applied for the first entry (Pleasure Seekers now also excludes Shared Burden, Slaver Guilds, Corporate Hedonism and Dystopian Society)

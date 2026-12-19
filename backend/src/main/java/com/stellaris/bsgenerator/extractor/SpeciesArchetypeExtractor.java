@@ -53,7 +53,8 @@ public class SpeciesArchetypeExtractor {
             if (traitPoints < 0) traitPoints = 0;
             if (maxTraits < 0) maxTraits = 0;
 
-            archetypes.add(new SpeciesArchetype(raw.id(), traitPoints, maxTraits, raw.robotic()));
+            archetypes.add(new SpeciesArchetype(raw.id(), traitPoints, maxTraits, raw.robotic(),
+                    raw.inheritFrom()));
         }
 
         log.info("Extracted {} species archetypes", archetypes.size());

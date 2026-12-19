@@ -206,6 +206,14 @@ public class CompatibilityFilterService {
     /**
      * Get player-selectable species archetypes (excludes PRESAPIENT, OTHER).
      */
+    /** The archetype as the game defines it (no origin or civic bonuses), or null if unknown. */
+    public SpeciesArchetype findArchetype(String id) {
+        return gameDataManager.getSpeciesArchetypes().stream()
+                .filter(a -> a.id().equals(id))
+                .findFirst()
+                .orElse(null);
+    }
+
     public List<SpeciesArchetype> getSelectableArchetypes() {
         return gameDataManager.getSpeciesArchetypes().stream()
                 .filter(a -> !a.id().equals("PRESAPIENT") && !a.id().equals("OTHER") && !a.id().equals("ROBOT"))

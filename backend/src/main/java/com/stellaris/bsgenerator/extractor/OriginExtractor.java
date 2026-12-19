@@ -130,7 +130,8 @@ public class OriginExtractor {
                     .map(m -> m.childInt("country_government_civic_points_add", 0))
                     .orElse(0);
 
-            origins.add(new Origin(id, potential, possible, dlcRequirement, randomWeight, secondarySpecies, enforcedTraitIds, iconPath, habitabilityPreference, requiredShipsetIds, excludedShipsetIds, nomadicNameKey, extraCivicSlots));
+            origins.add(new Origin(id, potential, possible, dlcRequirement, randomWeight, secondarySpecies, enforcedTraitIds, iconPath, habitabilityPreference, requiredShipsetIds, excludedShipsetIds, nomadicNameKey, extraCivicSlots,
+                    TraitBudgetParser.parse(node)));
         }
 
         log.info("Extracted {} playable origins", origins.size());

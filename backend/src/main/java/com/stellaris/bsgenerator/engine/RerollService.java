@@ -336,7 +336,6 @@ public class RerollService {
             b.secondarySpecies = newSecondary;
             b.speciesTraits = newTraits;
             b.traitPointsUsed = newPointsUsed;
-            b.traitPointsBudget = empire.speciesArchetype().traitPoints();
             b.leaderTraits = newLeaderTraits;
             b.homeworld = newHomeworld;
             b.habitabilityPreference = newHabPref;
@@ -860,28 +859,35 @@ public class RerollService {
         var combined = new ArrayList<>(newEnforcedTraits);
         combined.addAll(filteredRandoms);
 
-        // Trim over-budget randoms: new enforced traits may consume budget that old randoms relied on
-        int budget = empire.speciesArchetype().traitPoints();
-        var mutableRandoms = new ArrayList<>(filteredRandoms);
-        mutableRandoms.sort(Comparator.comparingInt(SpeciesTrait::cost).reversed());
-        for (var t : mutableRandoms) {
-            int total = combined.stream().mapToInt(SpeciesTrait::cost).sum();
-            if (total <= budget) break;
+        var effective = effectiveArchetype(empire.speciesArchetype(), newOrigin, newCivics);
+
+        // Trim over-count randoms first: new enforced traits (or a lost pick bonus) may leave fewer pick slots.
+        // Free enforced traits do not use a pick. Trimming picks before points matters: dropping a random
+        // trait with a negative cost would otherwise push an already fitted budget over again.
+        int maxTraits = effective.maxTraits();
+        var removable = new ArrayList<SpeciesTrait>();
+        for (var t : combined) {
+            if (!newEnforcedIds.contains(t.id())) removable.add(t);
+        }
+        Collections.shuffle(removable, random);
+        for (var t : removable) {
+            long picksUsed = combined.stream().filter(c -> !newEnforcedIds.contains(c.id()) || c.cost() != 0).count();
+            if (picksUsed <= maxTraits) break;
             combined.remove(t);
         }
 
-        // Trim over-count randoms: new enforced traits may consume pick slots that old randoms relied on
-        int maxTraits = empire.speciesArchetype().maxTraits();
-        if (combined.size() > maxTraits) {
-            var removable = new ArrayList<SpeciesTrait>();
-            for (var t : combined) {
-                if (!newEnforcedIds.contains(t.id())) removable.add(t);
-            }
-            Collections.shuffle(removable, random);
-            for (var t : removable) {
-                if (combined.size() <= maxTraits) break;
-                combined.remove(t);
-            }
+        // Trim over-budget randoms: new enforced traits (or a lost point bonus) may consume budget that old
+        // randoms relied on. Only expensive traits are dropped, most expensive first.
+        int budget = effective.traitPoints();
+        var expensive = new ArrayList<SpeciesTrait>();
+        for (var t : combined) {
+            if (!newEnforcedIds.contains(t.id()) && t.cost() > 0) expensive.add(t);
+        }
+        expensive.sort(Comparator.comparingInt(SpeciesTrait::cost).reversed());
+        for (var t : expensive) {
+            int total = combined.stream().mapToInt(SpeciesTrait::cost).sum();
+            if (total <= budget) break;
+            combined.remove(t);
         }
 
         return List.copyOf(combined);
@@ -1086,9 +1092,18 @@ public class RerollService {
         }
     }
 
+    /** The archetype with the trait bonuses of the given origin and civics, starting from the game's base values. */
+    private SpeciesArchetype effectiveArchetype(SpeciesArchetype current, Origin origin, List<Civic> civics) {
+        var base = filterService.findArchetype(current.id());
+        return TraitBudget.apply(base != null ? base : current, origin, civics);
+    }
+
     private GeneratedEmpire copyWith(GeneratedEmpire empire, java.util.function.Consumer<EmpireBuilder> mutator) {
         var builder = new EmpireBuilder(empire);
         mutator.accept(builder);
+        // Origin and civics decide the trait budget, so every copy that may change them re-derives it
+        builder.speciesArchetype = effectiveArchetype(builder.speciesArchetype, builder.origin, builder.civics);
+        builder.traitPointsBudget = builder.speciesArchetype.traitPoints();
         return builder.build();
     }
 

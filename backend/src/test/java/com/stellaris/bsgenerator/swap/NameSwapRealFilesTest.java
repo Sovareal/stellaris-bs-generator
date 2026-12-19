@@ -111,7 +111,8 @@ class NameSwapRealFilesTest {
         assertNull(loc.getDisplayName("civic_hive_subspace_ephapse_fircon"));
         var forced = new Civic(c.id(), c.potential(), c.possible(), c.pickableAtStart(), c.randomWeight(), c.secondarySpecies(),
                 c.enforcedTraitIds(), c.requiredShipsetIds(), c.excludedShipsetIds(), c.dlcRequirement(),
-                java.util.List.of(new NameSwap("civic_hive_subspace_ephapse_fircon", new SwapCondition.Always())));
+                java.util.List.of(new NameSwap("civic_hive_subspace_ephapse_fircon", new SwapCondition.Always())),
+                c.traitBonuses());
         var shown = CivicDto.from(forced, SwapContext.EMPTY, loc, k -> true);
         assertEquals(loc.getDisplayName(c.id()), shown.displayName());
         assertEquals(c.id(), shown.iconId());

@@ -138,6 +138,9 @@ public class EmpireGeneratorService {
         civics = fillCivicSlots(state, civics, civicSlots);
         state = state.withCivics(toIdSet(civics));
 
+        // 5d. The origin and civics now known grant extra trait points and picks (Overtuned, Natural Design, ...)
+        archetype = TraitBudget.apply(archetype, origin, civics);
+
         // 6. Build enforced-only trait list — random traits start empty; user rolls one by one
         var allEnforcedTraitIds = collectEnforcedTraitIds(origin, civics);
         List<SpeciesTrait> traits = prependEnforcedTraits(allEnforcedTraitIds, List.of());
@@ -576,7 +579,8 @@ public class EmpireGeneratorService {
                 .toList());
 
         if (planets.isEmpty()) {
-            throw new GenerationException("No habitable planet classes available");
+            throw new GenerationException("No habitable planet classes available (origin " + origin.id() + ", species class " + speciesClass
+                    + ", trait planet classes " + traitPlanetRestriction + ", civics " + civics.stream().map(Civic::id).toList() + ")");
         }
         return planets.get(random.nextInt(planets.size()));
     }

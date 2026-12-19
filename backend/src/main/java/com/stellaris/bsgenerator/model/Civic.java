@@ -5,6 +5,7 @@ import com.stellaris.bsgenerator.model.requirement.RequirementBlock;
 import com.stellaris.bsgenerator.swap.NameSwap;
 
 import java.util.List;
+import java.util.Map;
 
 public record Civic(
         String id,
@@ -19,5 +20,7 @@ public record Civic(
         /** DLC gate of this civic, or null if base-game. */
         DlcExpr dlcRequirement,
         /** Display-name variants (Mutagenic Spas, Hospitality Servitor, Terravore, ...) from swap_type blocks. */
-        List<NameSwap> nameSwaps
+        List<NameSwap> nameSwaps,
+        /** Species trait points and picks granted per archetype (Natural Design). */
+        Map<String, TraitBudgetBonus> traitBonuses
 ) {}

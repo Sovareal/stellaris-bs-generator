@@ -97,7 +97,7 @@ public class CivicExtractor {
 
             civics.add(new Civic(id, potential, possible, pickableAtStart, randomWeight, secondarySpecies,
                     enforcedTraitIds, requiredShipsetIds, excludedShipsetIds, dlcRequirement,
-                    nameSwaps(node, "swap_type", catalog)));
+                    nameSwaps(node, "swap_type", catalog), TraitBudgetParser.parse(node)));
         }
 
         log.info("Extracted {} civics", civics.size());
