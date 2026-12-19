@@ -3,6 +3,8 @@ package com.stellaris.bsgenerator.extractor;
 import com.stellaris.bsgenerator.dlc.DlcCatalog;
 import com.stellaris.bsgenerator.dlc.DlcExpr;
 import com.stellaris.bsgenerator.dlc.DlcRequirementParser;
+import com.stellaris.bsgenerator.swap.NameSwap;
+import com.stellaris.bsgenerator.swap.SwapConditionParser;
 import com.stellaris.bsgenerator.model.Civic;
 import com.stellaris.bsgenerator.model.SecondarySpeciesConfig;
 import com.stellaris.bsgenerator.model.requirement.RequirementBlock;
@@ -94,11 +96,23 @@ public class CivicExtractor {
                     .orElse(List.of());
 
             civics.add(new Civic(id, potential, possible, pickableAtStart, randomWeight, secondarySpecies,
-                    enforcedTraitIds, requiredShipsetIds, excludedShipsetIds, dlcRequirement));
+                    enforcedTraitIds, requiredShipsetIds, excludedShipsetIds, dlcRequirement,
+                    nameSwaps(node, "swap_type", catalog)));
         }
 
         log.info("Extracted {} civics", civics.size());
         return civics;
+    }
+
+    /** swap_type / advanced_authority_swap blocks that give the entity another display name under some condition. */
+    static List<NameSwap> nameSwaps(ClausewitzNode node, String blockKey, DlcCatalog catalog) {
+        var swaps = new ArrayList<NameSwap>();
+        for (var swap : node.children(blockKey)) {
+            String name = swap.childValue("name").orElse(null);
+            if (name == null) continue;
+            swaps.add(new NameSwap(name, SwapConditionParser.parse(swap.child("trigger").orElse(null), catalog)));
+        }
+        return List.copyOf(swaps);
     }
 
     private static boolean isDlcCheck(String key) {

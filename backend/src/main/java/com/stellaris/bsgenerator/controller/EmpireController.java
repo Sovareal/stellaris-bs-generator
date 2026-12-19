@@ -43,7 +43,7 @@ public class EmpireController {
     public EmpireResponse generate() {
         var empire = generatorService.generate();
         session = new GenerationSession(empire);
-        return EmpireResponse.from(empire, session, localizationService, nomadsAvailable());
+        return EmpireResponse.from(empire, session, localizationService, nomadsAvailable(), filterService::isCivicId);
     }
 
     @PostMapping("/reroll")
@@ -59,23 +59,23 @@ public class EmpireController {
                 throw new IllegalArgumentException("traitId is required for trait_single reroll");
             }
             var updated = rerollService.rerollSingleTrait(session, request.traitId());
-            return EmpireResponse.from(updated, session, localizationService, nomadsAvailable());
+            return EmpireResponse.from(updated, session, localizationService, nomadsAvailable(), filterService::isCivicId);
         }
         if ("trait_add".equals(cat)) {
             var updated = rerollService.addOneTrait(session);
-            return EmpireResponse.from(updated, session, localizationService, nomadsAvailable());
+            return EmpireResponse.from(updated, session, localizationService, nomadsAvailable(), filterService::isCivicId);
         }
         if ("leader_trait_add".equals(cat)) {
             var updated = rerollService.addLeaderTrait(session);
-            return EmpireResponse.from(updated, session, localizationService, nomadsAvailable());
+            return EmpireResponse.from(updated, session, localizationService, nomadsAvailable(), filterService::isCivicId);
         }
         if ("trait_remove".equals(cat)) {
             var updated = rerollService.removeRandomTrait(session);
-            return EmpireResponse.from(updated, session, localizationService, nomadsAvailable());
+            return EmpireResponse.from(updated, session, localizationService, nomadsAvailable(), filterService::isCivicId);
         }
         if ("trait_secondary_add".equals(cat)) {
             var updated = rerollService.addOneSecondaryTrait(session);
-            return EmpireResponse.from(updated, session, localizationService, nomadsAvailable());
+            return EmpireResponse.from(updated, session, localizationService, nomadsAvailable(), filterService::isCivicId);
         }
 
         RerollCategory category = switch (cat) {
@@ -95,7 +95,7 @@ public class EmpireController {
         };
 
         var updated = rerollService.reroll(session, category);
-        return EmpireResponse.from(updated, session, localizationService, nomadsAvailable());
+        return EmpireResponse.from(updated, session, localizationService, nomadsAvailable(), filterService::isCivicId);
     }
 
     @PostMapping("/export")

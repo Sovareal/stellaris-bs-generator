@@ -2,6 +2,7 @@ package com.stellaris.bsgenerator.model;
 
 import com.stellaris.bsgenerator.dlc.DlcExpr;
 import com.stellaris.bsgenerator.model.requirement.RequirementBlock;
+import com.stellaris.bsgenerator.swap.NameSwap;
 
 import java.util.List;
 
@@ -16,5 +17,7 @@ public record Civic(
         List<String> requiredShipsetIds,
         List<String> excludedShipsetIds,
         /** DLC gate of this civic, or null if base-game. */
-        DlcExpr dlcRequirement
+        DlcExpr dlcRequirement,
+        /** Display-name variants (Mutagenic Spas, Hospitality Servitor, Terravore, ...) from swap_type blocks. */
+        List<NameSwap> nameSwaps
 ) {}

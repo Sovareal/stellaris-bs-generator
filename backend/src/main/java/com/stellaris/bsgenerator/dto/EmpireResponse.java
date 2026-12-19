@@ -32,6 +32,14 @@ public record EmpireResponse(
 ) {
     public static EmpireResponse from(GeneratedEmpire empire, GenerationSession session, LocalizationService loc,
                                        boolean nomadsAvailable) {
+        return from(empire, session, loc, nomadsAvailable, id -> false);
+    }
+
+    public static EmpireResponse from(GeneratedEmpire empire, GenerationSession session, LocalizationService loc,
+                                       boolean nomadsAvailable, java.util.function.Predicate<String> isCivicId) {
+        var swapContext = new com.stellaris.bsgenerator.swap.SwapContext(
+                empire.civics().stream().map(c -> c.id()).collect(java.util.stream.Collectors.toSet()),
+                empire.origin().id(), empire.speciesClass(), empire.nomadic());
         var originEnforcedIds = new java.util.HashSet<>(empire.origin().enforcedTraitIds());
         var civicEnforcedIds = new java.util.HashSet<String>();
         for (var civic : empire.civics()) {
@@ -47,8 +55,8 @@ public record EmpireResponse(
 
         return new EmpireResponse(
                 empire.ethics().stream().map(e -> EthicDto.from(e, loc)).toList(),
-                AuthorityDto.from(empire.authority(), loc),
-                empire.civics().stream().map(c -> CivicDto.from(c, loc)).toList(),
+                AuthorityDto.from(empire.authority(), swapContext, loc),
+                empire.civics().stream().map(c -> CivicDto.from(c, swapContext, loc, isCivicId)).toList(),
                 OriginDto.from(empire.origin(), loc, empire.nomadic()),
                 ArchetypeDto.from(empire.speciesArchetype(), loc),
                 empire.speciesClass(),

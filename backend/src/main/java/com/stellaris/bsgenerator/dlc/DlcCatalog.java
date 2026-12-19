@@ -124,7 +124,7 @@ public final class DlcCatalog {
                 if (!text.isEmpty() && text.charAt(0) == '\uFEFF') text = text.substring(1);
                 var root = ClausewitzParser.parse(Tokenizer.tokenize(text), lenientVariables(globalVars));
                 for (var node : root.children()) {
-                    if (node.key() != null && node.isBlock() && node.key().startsWith("has_")) {
+                    if (node.key() != null && node.isBlock()) {
                         triggerDefs.put(node.key(), node);
                     }
                 }
@@ -153,6 +153,11 @@ public final class DlcCatalog {
         }
         referenced.add(name);
         return new DlcExpr.Has(name);
+    }
+
+    /** The definition body of a scripted trigger, or null if the game has none with this name. */
+    public ClausewitzNode triggerDefinition(String name) {
+        return triggerDefs.get(name);
     }
 
     /** The DLC formula a scripted trigger stands for, or null if it is not a DLC trigger. */

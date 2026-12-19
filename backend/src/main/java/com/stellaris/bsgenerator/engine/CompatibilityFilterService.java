@@ -76,6 +76,11 @@ public class CompatibilityFilterService {
         return true;
     }
 
+    /** True if the id is a civic definition of the loaded game data (used to pick a swapped civic's icon). */
+    public boolean isCivicId(String id) {
+        return gameDataManager.getCivics().stream().anyMatch(c -> c.id().equals(id));
+    }
+
     /** The origin already chosen in the state, or null while it is still undecided. */
     private Origin originOf(EmpireState state) {
         if (state.origin() == null) return null;

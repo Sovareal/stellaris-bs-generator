@@ -229,7 +229,7 @@ public class GameDataManager {
         var catalog = DlcCatalog.load(Path.of(settingsService.getEffectiveGamePath()));
         dlcCatalog = catalog;
         ethics = ethicExtractor.extract(gameFileService.getEthics());
-        authorities = authorityExtractor.extract(gameFileService.getAuthorities());
+        authorities = authorityExtractor.extract(gameFileService.getAuthorities(), catalog);
         civics = civicExtractor.extract(gameFileService.getCivics(), catalog);
         origins = originExtractor.extract(gameFileService.getCivics(), catalog);
         speciesArchetypes = speciesArchetypeExtractor.extract(gameFileService.getSpeciesArchetypes());
