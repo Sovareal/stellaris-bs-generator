@@ -124,7 +124,8 @@ def gradle(args, env_extra=None, timeout=1800):
 # rules used only when creating the baseline: differences tied to tracked open issues
 OPEN_RULES = [
     (lambda sec, line: "Payback" in line and "Scorched" in line, "ISSUES #5 pending in-game check: Scorched World Heralds + Payback"),
-    (lambda sec, line: "Volcanic" in line, "ISSUES #1 volcanic homeworld"),
+    (lambda sec, line: "wiki excludes, app does NOT" in line and "Volcanic" in line,
+     "ISSUES #1b wiki excludes a Volcanic homeworld that the game data does not (Marine Machines, Maritime Robotics): verify in game"),
     (lambda sec, line: sec == "origins" and "on wiki, NOT in app" in line and any(n in line for n in (
         "Shroud-Forged", "Primal Calling", "Payback", "Broken Shackles", "Overtuned", "Slingshot", "Imperial Fiefdom", "Scion")),
      "ISSUES #2 zero-weight origins"),

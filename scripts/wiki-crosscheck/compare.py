@@ -83,7 +83,8 @@ def key(n, excluded):
     if excluded:
         n = re.sub(r"^fanatic ", "", n)
     k = norm(n)
-    k = {"machinespecies": "machinefounder", "machinefounderspecies": "machinefounder", "tankvesselspecies": "tankvessel"}.get(k, k)
+    k = {"machinespecies": "machinefounder", "machinefounderspecies": "machinefounder", "tankvesselspecies": "tankvessel",
+         "volcanicworldhomeworld": "volcanic", "volcanichomeworld": "volcanic"}.get(k, k)
     k = STRIP_WORDS.sub("", k) if len(k) > 8 else k
     return k
 
@@ -99,6 +100,7 @@ CLASS = {"FUN": "Fungoid", "PLANT": "Plantoid", "LITHOID": "Lithoid", "NECROID":
          "TOX": "Toxoid", "INF": "Infernal", "ROBOT": "Robot", "MAM": "Mammalian", "REP": "Reptilian", "AVI": "Avian",
          "ART": "Arthropoid", "MOL": "Molluscoid"}
 ARCH = {"MACHINE": "Machine founder species"}
+PLANET_NAMES = {"pc_volcanic": "Volcanic"}
 BOILER_CIVIC = {"corporate", "gestaltconsciousness", "hivemind", "machineintelligence"}
 
 
@@ -112,6 +114,8 @@ def app_reqs(entity, civic):
             return CLASS.get(i, i)
         if cat == "IS_NOMADIC":
             return "Nomadic"
+        if cat == "PLANET_CLASS":
+            return PLANET_NAMES.get(i, i.replace("pc_", "").replace("_", " ").title()) + " homeworld"
         return id2name.get(i, i)
 
     def add(cat, reqs):
