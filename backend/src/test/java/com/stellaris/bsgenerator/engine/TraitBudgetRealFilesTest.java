@@ -191,8 +191,7 @@ class TraitBudgetRealFilesTest {
                 try {
                     after = rerollService.reroll(new GenerationSession(rolled), cat);
                 } catch (GenerationException ex) {
-                    // Known and unrelated to the budget (ISSUES.md: Terraphobic on a planet empire leaves no homeworld class)
-                    assertTrue(ex.getMessage().startsWith("No habitable planet classes"), ex.getMessage());
+                    assertFalse(ex.getMessage().startsWith("No habitable planet classes"), ex.getMessage());
                     break;
                 }
                 var base = data.getSpeciesArchetypes().stream().filter(a -> a.id().equals(after.speciesArchetype().id())).findFirst().orElseThrow();

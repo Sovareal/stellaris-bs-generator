@@ -555,34 +555,63 @@ public class EmpireGeneratorService {
             return new PlanetClass(fixedPlanet, "fixed");
         }
 
-        var planets = new ArrayList<>(filterService.getHabitablePlanetClasses());
-
-        // Infernal species: add volcanic, remove cold worlds
-        if ("INF".equals(speciesClass)) {
-            if (planets.stream().noneMatch(p -> "pc_volcanic".equals(p.id()))) {
-                planets.add(new PlanetClass("pc_volcanic", "volcanic"));
-            }
-            planets.removeIf(p -> INF_REMOVED_PLANETS.contains(p.id()));
-        }
-
         // Constrain by trait allowed_planet_classes (e.g., Aquatic → pc_ocean only)
         Set<String> traitPlanetRestriction = collectTraitPlanetClasses(traits);
+        var planets = pickableHomeworlds(origin, speciesClass, civics);
         if (!traitPlanetRestriction.isEmpty()) {
             planets = new ArrayList<>(planets.stream()
                     .filter(p -> traitPlanetRestriction.contains(p.id()))
                     .toList());
         }
 
-        // Civics and origin may forbid classes (Agrarian Idyll, Catalytic Processing, Tree of Life: no Volcanic homeworld)
-        planets = new ArrayList<>(planets.stream()
-                .filter(p -> PlanetClassRules.allows(origin, civics, p.id()))
-                .toList());
-
         if (planets.isEmpty()) {
             throw new GenerationException("No habitable planet classes available (origin " + origin.id() + ", species class " + speciesClass
                     + ", trait planet classes " + traitPlanetRestriction + ", civics " + civics.stream().map(Civic::id).toList() + ")");
         }
         return planets.get(random.nextInt(planets.size()));
+    }
+
+    /**
+     * Planet classes a homeworld can be picked from before trait restrictions: the habitable classes (Infernal
+     * species trade cold worlds for Volcanic) that origin and civics allow.
+     */
+    List<PlanetClass> pickableHomeworlds(Origin origin, String speciesClass, List<Civic> civics) {
+        var planets = new ArrayList<>(filterService.getHabitablePlanetClasses());
+        if ("INF".equals(speciesClass)) {
+            if (planets.stream().noneMatch(p -> "pc_volcanic".equals(p.id()))) {
+                planets.add(new PlanetClass("pc_volcanic", "volcanic"));
+            }
+            planets.removeIf(p -> INF_REMOVED_PLANETS.contains(p.id()));
+        }
+        // Civics and origin may forbid classes (Agrarian Idyll, Catalytic Processing, Tree of Life: no Volcanic homeworld)
+        planets.removeIf(p -> !PlanetClassRules.allows(origin, civics, p.id()));
+        return planets;
+    }
+
+    /** Planet classes only arks and habitats offer. */
+    private static final Set<String> SPACE_BORNE_CLASSES = Set.of("pc_ark", "pc_habitat");
+
+    /**
+     * Whether a trait can be added without leaving the empire without a possible homeworld. A trait with
+     * allowed_planet_classes (Aquatic: Ocean; Terraphobic: Ark and Habitat) needs a homeworld in its classes
+     * that every other trait, the origin and the civics also accept.
+     *
+     * Origins with a fixed homeworld and nomadic empires override the classes of ordinary traits (Anglers
+     * enforce Aquatic on a Gaia start in the game), so there only traits bound to arks and habitats are
+     * checked: Terraphobic needs the Ark or Habitat start the game demands.
+     */
+    boolean traitFitsHomeworld(SpeciesTrait candidate, List<SpeciesTrait> current, Origin origin,
+                               String speciesClass, List<Civic> civics, boolean nomadic) {
+        if (candidate.allowedPlanetClasses().isEmpty()) return true;
+        String fixed = nomadic ? "pc_ark" : fixedHomeworldOf(origin);
+        if (fixed != null) {
+            return !SPACE_BORNE_CLASSES.containsAll(candidate.allowedPlanetClasses())
+                    || candidate.allowedPlanetClasses().contains(fixed);
+        }
+        var combined = new ArrayList<>(current);
+        combined.add(candidate);
+        Set<String> restriction = restrictionOf(combined);
+        return pickableHomeworlds(origin, speciesClass, civics).stream().anyMatch(p -> restriction.contains(p.id()));
     }
 
     /**
@@ -618,6 +647,15 @@ public class EmpireGeneratorService {
      * If multiple traits restrict planet classes, the homeworld must satisfy ALL of them.
      */
     Set<String> collectTraitPlanetClasses(List<SpeciesTrait> traits) {
+        return traits.stream().anyMatch(t -> !t.allowedPlanetClasses().isEmpty()) ? restrictionOf(traits) : Set.of();
+    }
+
+    /**
+     * The classes every restricting trait accepts. Unlike {@link #collectTraitPlanetClasses} an empty result means
+     * the traits contradict each other (no class left), and a list without restricting traits returns an empty set
+     * too, so callers must check for restricting traits first.
+     */
+    private static Set<String> restrictionOf(List<SpeciesTrait> traits) {
         Set<String> result = null;
         for (var trait : traits) {
             if (!trait.allowedPlanetClasses().isEmpty()) {
