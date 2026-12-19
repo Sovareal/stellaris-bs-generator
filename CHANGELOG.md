@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Stellaris 4.6 "Corona Borealis" / Willpower expansion: new civics (Open Stars Sovereignty, Path of the Self, Megacity Architects, Social Concord, Warmongers and their corporate versions) and origins (Great Mosaic, Golden Generation, Lost Makers), plus the Crusader shipset
 - Willpower and the other DLCs known to the game appear in the DLC filter automatically; the list is now read from the game's own DLC files, so future DLCs show up without an app update
 
+- Eight player-selectable origins that the generator never produced are now generated: Payback, Scion, Overtuned, Primal Calling, Broken Shackles, Slingshot to the Stars, Imperial Vassal (Imperial Fiefdom) and Shroud-Forged
+- Civics and authorities are shown under the name the game gives them for the empire: Mutagenic Spas (Hyper Lubrication Basin with Rogue Servitor), Hospitality Servitor (Rogue Servitor with Forever Cruise), Terravore (Lithoid Devouring Swarm), Mutualistic Intelligence (Hive Mind with the Wilderness origin)
+
 ### Fixed
 
 - DLC filtering now covers species traits and shipsets, understands content that needs any of several DLCs (for example Shared Burden), and no longer loses the Megacorp requirement of several 4.6 civics
